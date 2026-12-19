@@ -10,6 +10,7 @@ MobileNetV2 with that pooled tensor exposed as a second output named
 "472". Regenerate it with make_features_model.py.
 """
 import os
+import threading
 
 import cv2
 import numpy as np
@@ -20,6 +21,9 @@ MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 _net = None
+# OpenCV DNN nets are not thread-safe; the live-camera inference
+# thread and the main Streamlit thread may classify concurrently.
+_lock = threading.Lock()
 
 
 def _get_net():
@@ -35,6 +39,7 @@ def extract(img_bgr):
     img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
     img = (img - MEAN) / STD
     blob = img.transpose(2, 0, 1)[None]  # NCHW
-    net = _get_net()
-    net.setInput(blob)
-    return net.forward(["472"])[0][0].astype(np.float32)
+    with _lock:
+        net = _get_net()
+        net.setInput(blob)
+        return net.forward(["472"])[0][0].astype(np.float32)

@@ -26,6 +26,7 @@ Model sources (documented for judges):
   (MIT)
 """
 import os
+import threading
 
 import cv2
 import numpy as np
@@ -44,6 +45,9 @@ MAX_RIDERS = 20
 _yolo = None
 _yolo_s = None
 _face = None
+# OpenCV DNN nets / YuNet are not thread-safe; live-camera inference
+# runs in a background thread while photo checks use the main thread.
+_detect_lock = threading.Lock()
 
 
 def _get_yolo():
@@ -139,6 +143,12 @@ def head_from_face(box):
 
 
 def detect_riders(img_bgr):
+    """Thread-safe wrapper around _detect_riders (see its docstring)."""
+    with _detect_lock:
+        return _detect_riders(img_bgr)
+
+
+def _detect_riders(img_bgr):
     """All rider head boxes, merged + de-duplicated, left to right.
 
     Returns [{box:[x,y,w,h], source:'person'|'face', det_score:float}]

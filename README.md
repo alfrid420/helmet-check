@@ -4,12 +4,16 @@
 
 Live demo: https://helmet-check.streamlit.app/
 
-Upload a rider photo, use your live camera, or upload a video →
+Upload a rider photo, open the **live camera** (true realtime
+stream — back camera by default on phones, every rider boxed
+green/red live on the video, no photo to take), or upload a video →
 instant **Helmet / No Helmet** verdict with calibrated confidence.
 **Group photos work too:** every rider is found and checked
 separately, with green/red boxes and a rider count. Plus a heatmap
 showing which part of the photo the model looked at, an impact
 dashboard, and a downloadable session report (CSV).
+
+![HelmetCheck live camera](screenshots_live.png)
 
 ![HelmetCheck multi-rider](screenshots_multi.png)
 
@@ -72,7 +76,18 @@ Single-rider accuracy stays **95.4%** as before.
    augmentation-trained variants, and flip test-time augmentation.
 3. **Calibrated confidence + uncertainty band** — below 65% confidence
    the app asks for a clearer photo instead of faking a sure answer.
-4. **Live camera tab** — check a rider straight from phone/webcam.
+4. **Live camera tab (v5, realtime)** — WebRTC stream
+   (`streamlit-webrtc`), **back camera by default**
+   (`facingMode: environment`; front camera selectable, laptops
+   fall back automatically). Every rider is boxed live on the
+   video — green = helmet, red = no helmet — with confidence and
+   a live count banner. No shutter/photo step. The full pipeline
+   takes ~0.8 s/frame on CPU, so inference runs in a background
+   thread on the freshest frame (frame skipping) while the video
+   plays smoothly; boxes refresh ~1×/second. A snapshot check is
+   kept as backup for networks that block WebRTC (some need a
+   TURN relay — set `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`
+   in Streamlit secrets and it is used automatically).
 5. **Video check** — upload a clip, frames are sampled and checked,
    with a per-frame table and helmet/no-helmet split.
 6. **Impact dashboard** — session compliance %, flagged riders, and a
@@ -97,8 +112,15 @@ Single-rider accuracy stays **95.4%** as before.
 pip install -r requirements.txt
 streamlit run app.py
 ```
-Tabs: 📸 Photo check (batch + samples) · 🎥 Live camera ·
-🎬 Video check · 📊 Impact dashboard + CSV report.
+Tabs: 📸 Photo check (batch + samples) · 🎥 Live camera
+(realtime WebRTC, back camera default) · 🎬 Video check ·
+📊 Impact dashboard + CSV report.
+
+Live-camera test (simulated stream, no webcam needed):
+```bash
+python test_live_camera.py   # feeds sample frames through the
+                             # exact per-frame live code path
+```
 
 Retrain from scratch:
 ```bash
@@ -129,7 +151,10 @@ heads return a low-confidence warning by design.
 
 ## Project structure
 ```
-app.py                    Streamlit UI (photo/camera/video/dashboard)
+app.py                    Streamlit UI (photo/live camera/video/dashboard)
+live_camera.py            Realtime WebRTC processor (background inference,
+                          frame skipping, live green/red overlay)
+test_live_camera.py       Simulated-stream test for the live path
 multi_rider.py            YOLO11n+s ensemble + YuNet face -> per-rider verdicts
 eval_multi.py             Honest multi-rider evaluation (valid+test)
 predict.py                Helmet / No Helmet + calibrated confidence

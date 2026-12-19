@@ -1,4 +1,4 @@
-# HelmetCheck — 2-minute demo script (v3 multi-rider)
+# HelmetCheck — 2-minute demo script (v5 live camera)
 
 **0:00–0:15 Problem**
 "Every day riders die from head injuries that a helmet could prevent.
@@ -21,11 +21,17 @@ Tap Sample 3 (three riders), then Sample 4 (mixed).
 "Group photo? It finds every rider — three riders, three helmets,
 green boxes. Here one helmet, one no-helmet, red box flags him.
 Face detection alone misses helmeted riders, so we combine YOLO
-person detection with YuNet face detection. It also works live from
-a phone camera and on video, and every check lands in the impact
-dashboard with a downloadable CSV safety-audit report."
+person detection with YuNet face detection."
 
-**1:30–2:00 Result + closing**
+**1:30–1:45 Live camera (show, don't just say)**
+Open Live camera tab, tap START (back camera opens by default),
+point at a rider / helmet.
+"And this is live — no photo needed. The back camera streams, and
+every rider is boxed on the video itself, green for helmet, red
+for no helmet, updating about once a second while the video stays
+smooth."
+
+**1:45–2:00 Result + closing**
 "On 583 held-out photos the model never trained on, accuracy is 95.4%,
 and it catches 96.2% of no-helmet riders — that is the number that
 saves lives. If confidence is low, it honestly asks for a clearer
@@ -51,3 +57,10 @@ safer roads. Thank you."
   boxes are merged, de-duplicated, and each crop goes through the
   same 95.4% classifier. No rider found, it falls back to the
   single-rider verdict."
+- Live how? "WebRTC streams the back camera by default. Inference
+  takes about 0.8 seconds a frame on CPU, so it runs in a
+  background thread on the freshest frame — frame skipping — while
+  the video plays smoothly and boxes refresh about once a second."
+- Live fails on some network? "Some networks block WebRTC without
+  a TURN relay; the app supports TURN via secrets and keeps a
+  snapshot backup check in the same tab."

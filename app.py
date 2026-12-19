@@ -1,6 +1,8 @@
-"""HelmetCheck v4 multi-rider - Road Safety Hackathon 2027. Run: streamlit run app.py
+"""HelmetCheck v5 live camera - Road Safety Hackathon 2027. Run: streamlit run app.py
 
-Tabs: Photo check (batch + samples + heatmap) | Live camera |
+Tabs: Photo check (batch + samples + heatmap) | Live camera
+(true realtime WebRTC stream, back camera by default, live
+green/red boxes on every rider, no shutter step) |
 Video check (frame sampling) | Impact dashboard (session stats +
 downloadable report). Model: frozen MobileNetV2 pooled features +
 RBF SVM, 95.4% held-out accuracy, 96.2% no-helmet recall.
@@ -23,6 +25,13 @@ import streamlit as st
 from heatmap import occlusion_heatmap
 from multi_rider import check_multi, summarise
 from predict import UNCERTAIN_BELOW, predict
+
+try:
+    from streamlit_webrtc import RTCConfiguration, WebRtcMode, webrtc_streamer
+    from live_camera import LiveHelmetProcessor
+    WEBRTC_AVAILABLE = True
+except Exception:  # keep app alive if the component fails to install
+    WEBRTC_AVAILABLE = False
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 METRICS = json.load(open(os.path.join(BASE, "model", "metrics.json")))
@@ -290,7 +299,8 @@ st.markdown(f"""
     <div class="pills">
       <span class="pill">🎯 {ACC:.1f}% held-out accuracy</span>
       <span class="pill">⚡ ~0.1s per photo</span>
-      <span class="pill">📸 Photo · Camera · Video</span>
+      <span class="pill">🎥 Live realtime camera</span>
+      <span class="pill">📸 Photo · Video</span>
       <span class="pill">👥 Multi-rider detection</span>
       <span class="pill">🔍 Explainable heatmap</span>
     </div>
@@ -468,27 +478,83 @@ with tab_photo:
             show_verdict(name, img, "photo", f"photo_{i}_{name}")
 
 with tab_cam:
-    section("Live", "Live camera check",
-            "Point the camera at a rider (or wear a helmet yourself), "
-            "take a photo, get the verdict. Works on phone browsers "
-            "with camera permission.")
-    cam_l, cam_r = st.columns([1.05, 1], gap="large")
-    with cam_l:
+    section("Live · Realtime", "Live camera — realtime detection",
+            "Tap START, allow camera access, and point the "
+            "<b>back camera</b> at riders. No photo to take: every "
+            "rider is boxed live on the video — "
+            "🟢 green = helmet, 🔴 red = no helmet, with confidence "
+            "and a live count banner. Video stays smooth; detection "
+            "refreshes about once a second on CPU.")
+    if WEBRTC_AVAILABLE:
+        cam_choice = st.radio(
+            "Camera", ["📷 Back camera (default)", "🤳 Front camera"],
+            horizontal=True, key="live_cam_choice",
+            help="Back camera opens by default on phones "
+                 "(facingMode: environment). Laptops with only a "
+                 "front camera fall back to it automatically.")
+        facing = "environment" if cam_choice.startswith("📷") else "user"
+        # STUN is enough on most networks. Some networks (incl.
+        # sometimes Streamlit Cloud) need a TURN relay: set
+        # TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL in Streamlit
+        # secrets or env vars and it is picked up automatically.
+        ice_servers = [{"urls": ["stun:stun.l.google.com:19302",
+                                 "stun:stun1.l.google.com:19302"]}]
+        def _cfg(name):
+            try:
+                return st.secrets.get(name) or os.environ.get(name)
+            except Exception:
+                return os.environ.get(name)
+        if _cfg("TURN_URLS"):
+            ice_servers.append({
+                "urls": [u.strip() for u in
+                         str(_cfg("TURN_URLS")).split(",")],
+                "username": _cfg("TURN_USERNAME") or "",
+                "credential": _cfg("TURN_CREDENTIAL") or ""})
+        ctx = webrtc_streamer(
+            key=f"helmetcheck-live-{facing}",
+            mode=WebRtcMode.SENDRECV,
+            rtc_configuration=RTCConfiguration(
+                {"iceServers": ice_servers}),
+            media_stream_constraints={
+                "video": {
+                    # Back camera by default (phones); "ideal" so a
+                    # laptop with only a front camera still works.
+                    "facingMode": {"ideal": facing},
+                    "width": {"ideal": 1280},
+                    "height": {"ideal": 720},
+                    "frameRate": {"ideal": 30, "max": 30},
+                },
+                "audio": False,
+            },
+            video_processor_factory=LiveHelmetProcessor,
+            async_processing=True,
+        )
+        if ctx.state.playing and ctx.video_processor:
+            stats = ctx.video_processor.stats
+            st.caption(
+                f"🔴 LIVE — {stats['riders']} rider(s) in frame · "
+                f"{stats['helmet']} helmet · "
+                f"{stats['no_helmet']} no helmet · "
+                f"{stats['inferences']} detection passes so far. "
+                "Counts refresh as you move the camera.")
+        else:
+            st.caption("Press START above and allow camera permission. "
+                       "On a phone the back camera opens by default — "
+                       "point it at the road / riders.")
+    else:
+        st.warning("Live streaming component unavailable in this "
+                   "environment — use the snapshot check below.")
+    with st.expander("📸 Snapshot check (backup if live stream "
+                     "cannot connect on your network)"):
+        st.caption("Some networks block WebRTC video (a TURN server "
+                   "would be needed). This backup takes one photo "
+                   "and checks it the same way.")
         shot = st.camera_input("Take a photo")
-    with cam_r:
         if shot is not None:
             img = cv2.imdecode(np.frombuffer(shot.read(), np.uint8),
                                cv2.IMREAD_COLOR)
             if img is not None:
                 show_verdict("camera photo", img, "camera", "camera")
-        else:
-            st.markdown("""
-            <div class="empty-verdict">
-              <div class="e-icon">🎥</div>
-              <div class="e-title">Camera verdict appears here</div>
-              <div class="e-sub">Allow camera access, frame the rider's
-              head, and tap the shutter.</div>
-            </div>""", unsafe_allow_html=True)
 
 with tab_video:
     section("Batch over time", "Video check — frame sampling",
