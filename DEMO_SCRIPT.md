@@ -1,4 +1,4 @@
-# HelmetCheck — 2-minute demo script (v5 live camera)
+# HelmetCheck — 2-minute demo script (v7 + Stable HD live camera)
 
 **0:00–0:15 Problem**
 "Every day riders die from head injuries that a helmet could prevent.
@@ -33,7 +33,7 @@ confirmed across frames, so objects are not misread as riders,
 and the video stays smooth."
 
 **1:45–1:55 Evidence + safety score (the winning part)**
-Open Impact dashboard tab.
+Open Police dashboard tab.
 "And detection becomes action: every flagged rider is saved as
 timestamped photo evidence. One click gives a police-ready PDF
 report, the checkpoint gets a safety score out of 100, and a
@@ -64,9 +64,11 @@ safer roads. Thank you."
   batch upload, camera and video are all in the same app."
 - Multi-rider how? "YOLO11n and YOLO11s ensemble finds people, YuNet finds faces; head
   boxes are merged, de-duplicated, and each crop goes through the
-  same 95.4% classifier. No rider found, it falls back to the
-  single-rider verdict."
-- Live how? "WebRTC streams the HD back camera by default. Live
+  same 95.4% classifier. No rider found means Needs Review —
+  we never guess from the whole group photo."
+- Live how? "WebRTC streams the Stable HD (1280×720) back camera
+  by default — Full HD pixelates over WebRTC, so we deliberately
+  cap it, with a Smooth mode for weak networks. Live
   uses a strict fast detector profile plus temporal confirmation —
   the same rider must be seen consistently across frames before a
   verdict shows, so chairs and doors do not become riders.
@@ -101,3 +103,8 @@ safer roads. Thank you."
   version and human-review status. No automatic challan."
 - "Tests run in CI; performance numbers are measured, in
   PERFORMANCE.md."
+## Real-world test
+Before demoing, run `REAL_WORLD_TEST_CHECKLIST.md` (Android, laptop, weak network) and record pass/fail honestly.
+- API? "The FastAPI endpoint has no authentication — it is a
+  local/demo service only and must not be exposed publicly until
+  auth and rate limiting are added."

@@ -6,12 +6,12 @@ Live demo: https://helmet-check.streamlit.app/
 
 Upload a rider photo, open the **live camera** (true realtime
 stream — back camera by default on phones, every rider boxed
-green/red live on the video, no photo to take), or upload a video →
-instant **Helmet / No Helmet** verdict with calibrated confidence.
-**Group photos work too:** every rider is found and checked
-separately, with green/red boxes and a rider count. Plus a heatmap
-showing which part of the photo the model looked at, an impact
-dashboard, and a downloadable session report (CSV).
+green/red/yellow live on the video, no photo to take), or upload a video →
+per-rider **Helmet / No Helmet / Needs Review** verdicts with calibrated
+confidence. **Group photos work too:** every rider is found and checked
+separately, with green/red/yellow boxes and a rider count. Plus a heatmap
+showing which part of the photo the model looked at, a police dashboard,
+and downloadable evidence reports (PDF/CSV/JSON).
 
 
 ## v7 upgrade — reliability & responsible AI
@@ -36,9 +36,13 @@ dashboard, and a downloadable session report (CSV).
 - **Tests + CI:** `pytest -q` (see `tests/`), GitHub Actions in
   `.github/workflows/tests.yml`. Performance: `PERFORMANCE.md`
   (regenerate with `python benchmark.py`).
-- **Optional API:** `pip install -r requirements-api.txt` then
+- **Optional API — ⚠️ NO AUTHENTICATION, LOCAL/DEMO ONLY:**
+  `pip install -r requirements-api.txt` then
   `uvicorn api:app --host 127.0.0.1 --port 8000` (`/health`,
-  `/predict`). Demo-only, no auth — see `ARCHITECTURE.md`.
+  `/predict`). The FastAPI service has **no auth and no rate
+  limiting — do not expose it publicly** (no public host, no
+  `--host 0.0.0.0` on an open network) unless proper security
+  (auth, rate limiting, TLS) is added first. See `ARCHITECTURE.md`.
 - Architecture diagram: `ARCHITECTURE.md` · Pitch: `PITCH.md` ·
   Plan/audit: `UPGRADE_PLAN.md`.
 
@@ -104,7 +108,7 @@ the face. So v3 combines two lightweight CPU detectors:
 2. **YuNet face detection** (OpenCV Zoo ONNX, 228 KB) — face box
    expanded upward to include where a helmet would sit.
 Boxes are merged/de-duplicated, each head crop is classified by the
-95.4% model, and the app draws green/red boxes with confidence and
+95.4% model, and the app draws green/red/yellow boxes with confidence and
 counts riders. No rider found → Needs Review (v7: never a whole-photo guess).
 
 **Honest multi-rider evaluation** (`eval_multi.py`, held-out
@@ -152,8 +156,10 @@ Single-rider accuracy stays **95.4%** as before.
    kept as backup for networks that block WebRTC (some need a
    TURN relay — set `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`
    in Streamlit secrets and it is used automatically).
-5. **Video check** — upload a clip, frames are sampled and checked,
-   with a per-frame table and helmet/no-helmet split.
+5. **Video check (v7)** — upload a clip; riders are detected per
+   sampled frame, tracked with persistent IDs, and collapsed into
+   deduped timestamped violation events, with annotated MP4
+   playback/download.
 6. **Police dashboard + evidence report (v6)** — session compliance,
    safety score (0–100, graded), timestamped violation evidence PDF
    with annotated photos, CSV audit, shareable PNG report card.
@@ -181,7 +187,7 @@ streamlit run app.py
 ```
 Tabs: 📸 Photo check (batch + samples) · 🎥 Live camera
 (realtime WebRTC, back camera default) · 🎬 Video check ·
-📊 Impact dashboard + CSV report.
+📊 Police dashboard + evidence PDF/CSV/JSON exports.
 
 Live-camera test (simulated stream, no webcam needed):
 ```bash
@@ -219,10 +225,16 @@ heads return a low-confidence warning by design.
 ## Project structure
 ```
 app.py                    Streamlit UI (photo/live camera/video/dashboard)
+core.py                   Three states, upload validation, privacy blur
+tracking.py               IoU tracker, persistent rider IDs, deduped events
+events.py                 Evidence events: ID, SHA-256, review status, export
+dashboard.py              Dashboard aggregation (filters, charts data)
+video_analysis.py         Per-rider video detection + annotated MP4
+api.py                    FastAPI demo API (NO AUTH - local/demo only)
 evidence.py               Evidence PDF, safety score, night enhancement,
                           shareable report card
-live_camera.py            Realtime WebRTC processor (background inference,
-                          frame skipping, live green/red overlay)
+live_camera.py            Realtime WebRTC processor (Stable HD default,
+                          background inference, green/red/yellow overlay)
 test_live_camera.py       Simulated-stream test for the live path
 multi_rider.py            YOLO11n+s ensemble + YuNet face -> per-rider verdicts
 eval_multi.py             Honest multi-rider evaluation (valid+test)
@@ -232,7 +244,12 @@ features.py               Frozen MobileNetV2 pooled features (OpenCV DNN)
 make_features_model.py    Expose pooled features in the ONNX model
 prepare_data.py           COCO boxes -> helmet / no_helmet head crops
 train.py                  CV + SVM training, held-out metrics
+benchmark.py              Measured performance report (PERFORMANCE.md)
+tests/                    pytest suite (48 tests) + .github/workflows CI
 model/                    mobilenetv2_features.onnx, head.npz, metrics.json,
-                          yolo11n.onnx, face_detection_yunet_2023mar.onnx
+                          yolo11n.onnx, yolo11s_fp16.onnx,
+                          face_detection_yunet_2023mar.onnx
 samples/                  Demo photos + heatmaps
 ```
+## Real-world test
+Before demoing, run `REAL_WORLD_TEST_CHECKLIST.md` (Android, laptop, weak network) and record pass/fail honestly.

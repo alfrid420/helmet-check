@@ -82,7 +82,7 @@ flowchart TD
 | Component | File(s) | Role |
 |---|---|---|
 | Streamlit UI | `app.py` | Photo check (batch + samples), live camera, video check, impact/police dashboard. Premium dark UI, responsive on desktop and mobile. |
-| Live camera | `live_camera.py` | Realtime WebRTC processor (`streamlit-webrtc`): HD/FHD back camera by default on phones (`facingMode: environment`), front camera selectable, laptop fallback. Inference runs in a background thread on the freshest frame (frame skipping, adaptive input size); temporal confirmation requires the same rider across detection passes before a verdict is shown. Snapshot check is the backup when WebRTC is blocked (optional TURN relay via Streamlit secrets). |
+| Live camera | `live_camera.py` | Realtime WebRTC processor (`streamlit-webrtc`): **Stable HD 1280×720@24fps back camera by default** on phones (`facingMode: environment`, hard constraint maximums; Full HD deliberately not offered — it pixelates over WebRTC), quality selector (Smooth 960×540@20 weak network / High detail 1600×900@24 strong Wi-Fi), front camera selectable, laptop fallback. Returned frames are downscaled to the profile width and aiortc encoder bitrate defaults are raised per profile. Inference runs in a background thread on the freshest frame (frame skipping, adaptive input size); temporal confirmation requires the same rider across detection passes before a verdict is shown. Snapshot check is the backup when WebRTC is blocked (optional TURN relay via Streamlit secrets). |
 | Multi-rider detection | `multi_rider.py` | Finds every rider's head. Photo profile: YOLO11n @960px + YOLO11s-fp16 @640px person ensemble (head = top-centre square of the person box) merged with YuNet face boxes (expanded upward to include a possible helmet), de-duplicated by IoU/containment. Live profile: one fast YOLO11n pass with strict confidence gates, plausibility filters, and person/face corroboration, so chairs/doors/posters do not become "riders". |
 | Feature extraction | `features.py` | Frozen ImageNet MobileNetV2 (ONNX, OpenCV DNN) → 1280-d pooled features per head crop. Thread-locked; the ONNX exposes the pooled tensor as a second output (`make_features_model.py`). |
 | Classifier | `predict.py` | RBF-kernel SVM trained on the pooled features, exported to plain NumPy arrays (`model/head.npz`) with Platt calibration. Decision threshold and calibration chosen by 5-fold cross-validation inside the training split only. Below 65% confidence the state is **Needs Review**, not a forced verdict. |
@@ -209,9 +209,12 @@ laptop at a checkpoint is enough — no GPU instance required.
 
 ## Security & privacy
 
-- **Demo-only API, no auth.** `api.py` has no authentication, rate
-  limiting, or database. It must not be exposed to the public internet
-  as-is; anyone who can reach it can submit images and consume CPU.
+- **⚠️ Demo-only API, NO AUTHENTICATION.** `api.py` has no auth, rate
+  limiting, or database. **Keep it a local/demo service — do not
+  expose it publicly** (bind `127.0.0.1`; no public host or open
+  `--host 0.0.0.0`) unless proper security (auth/API keys, rate
+  limiting, TLS) is added first. Anyone who can reach it can submit
+  images and consume CPU.
   Auth, rate limiting, and Postgres-backed event storage are deferred
   future work, not silently implied.
 - **Upload hardening (API).** 10 MB cap enforced while streaming the
@@ -296,3 +299,5 @@ better.
   the target deployment.
 - Field evaluation on local traffic footage before any enforcement
   pilot, with per-class metrics reported the same honest way.
+## Real-world test
+Before demoing, run `REAL_WORLD_TEST_CHECKLIST.md` (Android, laptop, weak network) and record pass/fail honestly.

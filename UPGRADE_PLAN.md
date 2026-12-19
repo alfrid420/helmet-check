@@ -44,3 +44,18 @@ Deferred honestly: Phase 2 dedicated YOLO helmet-detector training
    components instead, never fabricate mAP. Full ByteTrack replaced by a
    documented two-stage IoU tracker (ByteTrack-style association) to avoid
    a heavy dependency; interface allows swapping later.
+
+## Status (shipped 2026-12-19, v7 + Stable HD)
+- P0/P1/P2 above: SHIPPED and live (three states, no unsafe fallback,
+  per-rider video + tracker + deduped events, dashboard filters/charts,
+  evidence IDs/SHA-256/JSON, privacy blur, 48 pytest tests + CI,
+  PERFORMANCE.md, architecture/pitch docs, lightweight FastAPI).
+- Live camera hardened after real phone testing: strict live profile +
+  temporal confirmation (objects no longer become riders), then
+  Stable HD 1280x720@24 default with hard maximums + quality selector
+  (Smooth 960x540@20 / High detail 1600x900@24) + raised encoder
+  bitrate — Full HD deliberately not offered (WebRTC pixelation).
+- FastAPI: NO AUTHENTICATION — local/demo service only. Do not expose
+  publicly unless auth, rate limiting and TLS are added first.
+- Still deferred honestly: Phase 2 dedicated YOLO helmet-detector
+  training, Postgres/auth/roles, full ByteTrack, plate reading.

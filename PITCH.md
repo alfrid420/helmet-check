@@ -46,7 +46,9 @@ HelmetCheck turns any camera into a helmet checkpoint:
   photo the model actually looked at.
 - **HTTP API** — a lightweight FastAPI service (`GET /health`,
   `POST /predict`) so a gate system or dashboard can integrate the
-  same models. Demo-only and unauthenticated today, and we say so.
+  same models. ⚠️ It has **no authentication — local/demo only,
+  not to be exposed publicly** until auth/rate limiting are added,
+  and we say so out loud.
 
 ## The innovation
 
@@ -138,9 +140,11 @@ the evidence workflow around it.
 - Blurry/tiny heads return Needs Review by design.
 - No number-plate reading, no identity recognition, no automatic
   fines — a human always verifies before any action.
-- The API is demo-only with no authentication yet; auth, rate
-  limiting, and database-backed event storage are the next hardening
-  step, deliberately deferred rather than half-built.
+- The API has **no authentication — it is a local/demo service
+  only and must not be exposed publicly** as-is. Auth, rate
+  limiting, TLS, and database-backed event storage are required
+  before any public deployment, deliberately deferred rather than
+  half-built.
 
 ## What's next
 
@@ -162,3 +166,5 @@ the evidence workflow around it.
    evidence PDF and the shareable report card.
 5. Close on the honest numbers: 95.4% single-rider, 81.0% multi-rider
    recall, Needs Review instead of fake certainty.
+## Real-world test
+Before demoing, run `REAL_WORLD_TEST_CHECKLIST.md` (Android, laptop, weak network) and record pass/fail honestly.
