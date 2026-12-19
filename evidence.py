@@ -130,7 +130,7 @@ def make_evidence_pdf(evidence, history, location=""):
     # ---- summary page ----
     img, d = _page()
     _header(d, "HelmetCheck — Violation Evidence Report",
-            "Traffic-police / gate-security safety audit")
+            "Review-ready / gate-security safety audit")
     y = 230
     lines = [
         ("Checkpoint / location", location or "Not specified"),

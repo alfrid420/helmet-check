@@ -14,7 +14,8 @@ import os
 
 import numpy as np
 
-from core import MODEL_VERSION, classify_state, logger, validate_models
+from core import (HELMET_MIN_CONF, MODEL_VERSION, NO_HELMET_MIN_CONF,
+                  classify_state, logger, validate_models)
 from features import extract
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -23,9 +24,13 @@ if _missing:
     logger.error("missing model files: %s", _missing)
 _head = np.load(os.path.join(BASE, "model", "head.npz"))
 
-# Below this confidence the app asks for a clearer photo instead of
-# pretending to be sure (honest uncertainty band).
-UNCERTAIN_BELOW = 65.0
+# Below these confidences the app asks for a clearer photo instead
+# of pretending to be sure (honest uncertainty band). Precision-
+# first: the No Helmet (violation) state needs >= 85%, Helmet
+# >= 65% -- see core.py / EVALUATION.md for the derivation.
+UNCERTAIN_BELOW = HELMET_MIN_CONF
+__all__ = ["prob_helmet", "predict", "predict_state",
+           "UNCERTAIN_BELOW", "NO_HELMET_MIN_CONF"]
 
 
 def prob_helmet(img_bgr):
@@ -51,4 +56,4 @@ def predict(img_bgr):
 def predict_state(img_bgr):
     """(state, confidence) with Needs Review below the honest band."""
     label, conf = predict(img_bgr)
-    return classify_state(label, conf, UNCERTAIN_BELOW), conf
+    return classify_state(label, conf), conf
