@@ -419,6 +419,142 @@ h1,h2,h3,h4,.sec-title,.card .big,.verdict .v-label,.step .num {
     padding:12px 8px !important; font-size:.95rem;}
   .who-line {font-size:.82rem; margin-bottom:18px;}
 }
+
+/* ---- SQUARE CLICKABLE BOXES: every button/tab/control ----
+   User feedback: buttons must look like square boxes you can
+   press, not soft pills or plain text. Sharp corners, thick
+   border, solid fill, hard bottom shadow; pressing moves the
+   box down and collapses the shadow (physical button feel). */
+.stButton > button,
+.stDownloadButton > button,
+[data-testid="stBaseButton-secondary"],
+[data-testid="stBaseButton-primary"],
+[data-testid="stFileUploaderDropzone"] button,
+[data-testid="stCameraInput"] button {
+  border-radius:6px !important;
+  border:2px solid #f5c26b !important;
+  background:#e8a33d !important;
+  color:#1a1206 !important;
+  min-height:54px !important;
+  padding:14px 20px !important;
+  font-size:1rem !important; font-weight:800 !important;
+  letter-spacing:.01em;
+  box-shadow:0 5px 0 #8a5a14, 0 10px 18px rgba(0,0,0,.45) !important;
+  cursor:pointer !important;
+  transition:transform .08s ease, box-shadow .08s ease,
+             background .15s ease !important;}
+.stButton > button p, .stDownloadButton > button p,
+[data-testid="stFileUploaderDropzone"] button *,
+[data-testid="stCameraInput"] button * {
+  color:#1a1206 !important; font-weight:800 !important;}
+.stButton > button:hover, .stDownloadButton > button:hover,
+[data-testid="stFileUploaderDropzone"] button:hover,
+[data-testid="stCameraInput"] button:hover {
+  background:#f2b04e !important; border-color:#ffd08a !important;
+  transform:translateY(-1px);
+  box-shadow:0 6px 0 #8a5a14, 0 14px 22px rgba(0,0,0,.5) !important;}
+.stButton > button:active, .stDownloadButton > button:active,
+[data-testid="stFileUploaderDropzone"] button:active,
+[data-testid="stCameraInput"] button:active {
+  transform:translateY(4px) !important;
+  box-shadow:0 1px 0 #8a5a14, inset 0 2px 6px rgba(0,0,0,.35) !important;}
+.stButton > button:focus-visible,
+.stDownloadButton > button:focus-visible {
+  outline:3px solid #ffffff !important; outline-offset:2px !important;}
+/* Sample buttons: same square box, navy fill */
+.st-key-samples .stButton > button {
+  background:#1d3050 !important; border:2px solid #7d9cc4 !important;
+  box-shadow:0 5px 0 #0a1626, 0 10px 18px rgba(0,0,0,.45) !important;}
+.st-key-samples .stButton > button p {color:#ffffff !important;}
+.st-key-samples .stButton > button:hover {
+  background:#274069 !important; border-color:#e8a33d !important;
+  box-shadow:0 6px 0 #0a1626, 0 14px 22px rgba(0,0,0,.5) !important;}
+.st-key-samples .stButton > button:active {
+  box-shadow:0 1px 0 #0a1626, inset 0 2px 6px rgba(0,0,0,.4) !important;}
+
+/* Tabs: equal square boxes filling the bar */
+[data-testid="stTabs"] [role="tablist"] {
+  gap:10px !important; padding:10px !important;
+  border-radius:8px !important; border:2px solid #334a6e !important;
+  background:#0d1829 !important;}
+[data-testid="stTab"] {
+  flex:1 1 0 !important;
+  border-radius:6px !important;
+  border:2px solid #7d9cc4 !important;
+  background:#1d3050 !important;
+  min-height:56px !important; padding:14px 10px !important;
+  align-items:center; justify-content:center; text-align:center;
+  box-shadow:0 5px 0 #0a1626, 0 10px 18px rgba(0,0,0,.45) !important;
+  cursor:pointer !important;
+  transition:transform .08s ease, box-shadow .08s ease,
+             background .15s ease !important;}
+[data-testid="stTab"] p {
+  color:#ffffff !important; font-weight:800 !important;
+  font-size:.98rem !important;}
+[data-testid="stTab"]:hover {
+  background:#274069 !important; border-color:#e8a33d !important;
+  transform:translateY(-1px);
+  box-shadow:0 6px 0 #0a1626, 0 14px 22px rgba(0,0,0,.5) !important;}
+[data-testid="stTab"]:active {
+  transform:translateY(4px) !important;
+  box-shadow:0 1px 0 #0a1626, inset 0 2px 6px rgba(0,0,0,.4) !important;}
+[data-testid="stTab"][aria-selected="true"] {
+  background:#e8a33d !important; border-color:#f5c26b !important;
+  box-shadow:0 5px 0 #8a5a14, 0 10px 18px rgba(0,0,0,.45) !important;}
+[data-testid="stTab"][aria-selected="true"] p {color:#1a1206 !important;}
+[data-testid="stTab"][aria-selected="true"]:active {
+  box-shadow:0 1px 0 #8a5a14, inset 0 2px 6px rgba(0,0,0,.35) !important;}
+
+/* Radio / toggle / checkbox options: boxed, clearly tappable */
+[data-testid="stRadio"] [role="radiogroup"] label,
+[data-testid="stCheckbox"] label {
+  background:#16263f !important; border:2px solid #4a628a !important;
+  border-radius:6px !important; padding:12px 14px !important;
+  margin:0 8px 8px 0 !important; cursor:pointer !important;
+  box-shadow:0 4px 0 #0a1626 !important; min-height:50px;
+  align-items:center;
+  transition:transform .08s ease, box-shadow .08s ease,
+             border-color .15s ease !important;}
+[data-testid="stRadio"] [role="radiogroup"] label:hover,
+[data-testid="stCheckbox"] label:hover {
+  border-color:#e8a33d !important; background:#1d3050 !important;}
+[data-testid="stRadio"] [role="radiogroup"] label:active,
+[data-testid="stCheckbox"] label:active {
+  transform:translateY(3px);
+  box-shadow:0 1px 0 #0a1626 !important;}
+[data-testid="stRadio"] [role="radiogroup"] label:has(input:checked),
+[data-testid="stCheckbox"] label:has(input:checked) {
+  border-color:#e8a33d !important; background:#2a2113 !important;}
+
+/* Select / text input / expander header: square bordered boxes */
+[data-testid="stSelectbox"] [data-baseweb="select"] > div,
+[data-testid="stTextInput"] input {
+  border-radius:6px !important; border:2px solid #4a628a !important;
+  background:#101b2e !important; min-height:52px !important;
+  box-shadow:0 4px 0 #0a1626 !important;}
+[data-testid="stExpander"] details {
+  border:2px solid #4a628a !important; border-radius:6px !important;
+  background:#101b2e !important;
+  box-shadow:0 4px 0 #0a1626 !important;}
+[data-testid="stExpander"] summary {
+  min-height:54px; padding:14px 16px !important; cursor:pointer !important;
+  font-weight:700 !important;}
+[data-testid="stExpander"] summary:active {transform:translateY(2px);}
+/* Upload dropzone: square dashed box */
+[data-testid="stFileUploaderDropzone"] {
+  border-radius:6px !important; border-width:2px !important;}
+/* Hero pills are labels, not buttons: flatten so only real
+   buttons look pressable */
+.pill {border-radius:4px; box-shadow:none; cursor:default;}
+@media (max-width: 560px) {
+  [data-testid="stTab"] {flex:1 1 42% !important; min-height:58px !important;
+    padding:14px 6px !important;}
+  [data-testid="stTab"] p {font-size:.95rem !important;}
+  .stButton > button, .stDownloadButton > button {
+    min-height:56px !important; padding:14px 10px !important;}
+  [data-testid="stRadio"] [role="radiogroup"] label,
+  [data-testid="stCheckbox"] label {width:100%; margin-right:0 !important;}
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -511,9 +647,19 @@ def voice_button(riders, alerts, key):
         ["English", "Hindi", "Telugu"], key=f"voice_lang_{key}")
     text, code = voice_alert(lang, alert_kind_for(riders, alerts))
     st.components.v1.html(f"""
-      <button onclick="speak()" style="background:#e8a33d;color:#1a1206;border:0;border-radius:10px;
-        padding:12px 22px;font-size:16px;font-weight:700;cursor:pointer;
-        width:100%">Play voice alert</button>
+      <style>
+        .voice-btn {{background:#e8a33d;color:#1a1206;
+          border:2px solid #f5c26b;border-radius:6px;
+          padding:14px 22px;font-size:16px;font-weight:800;cursor:pointer;
+          width:100%;min-height:54px;
+          box-shadow:0 5px 0 #8a5a14,0 10px 18px rgba(0,0,0,.45);
+          transition:transform .08s ease,box-shadow .08s ease;}}
+        .voice-btn:hover {{background:#f2b04e;transform:translateY(-1px);
+          box-shadow:0 6px 0 #8a5a14,0 14px 22px rgba(0,0,0,.5);}}
+        .voice-btn:active {{transform:translateY(4px);
+          box-shadow:0 1px 0 #8a5a14,inset 0 2px 6px rgba(0,0,0,.35);}}
+      </style>
+      <button class="voice-btn" onclick="speak()">Play voice alert</button>
       <script>
       function speak() {{
         const u = new SpeechSynthesisUtterance({json.dumps(text)});
