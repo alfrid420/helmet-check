@@ -31,7 +31,15 @@ every rider is boxed on the video itself, green for helmet, red
 for no helmet, updating about once a second while the video stays
 smooth."
 
-**1:45–2:00 Result + closing**
+**1:45–1:55 Evidence + safety score (the winning part)**
+Open Impact dashboard tab.
+"And detection becomes action: every flagged rider is saved as
+timestamped photo evidence. One click gives a police-ready PDF
+report, the checkpoint gets a safety score out of 100, and a
+shareable report card for WhatsApp. Night photos? Night-mode
+enhancement lifts the shadows before checking."
+
+**1:55–2:00 Result + closing**
 "On 583 held-out photos the model never trained on, accuracy is 95.4%,
 and it catches 96.2% of no-helmet riders — that is the number that
 saves lives. If confidence is low, it honestly asks for a clearer
@@ -64,3 +72,15 @@ safer roads. Thank you."
 - Live fails on some network? "Some networks block WebRTC without
   a TURN relay; the app supports TURN via secrets and keeps a
   snapshot backup check in the same tab."
+
+- Evidence report? "Every no-helmet flag stores the annotated photo,
+  timestamp, location and confidence. The PDF has a summary page
+  plus one evidence page per violation — with a clear note that a
+  human must verify before any challan. AI assists, human decides."
+- Safety score formula? "Compliance percent minus two points per
+  flagged violation, capped at twenty. Transparent, auditable,
+  grade A+ to E."
+- Night? "CLAHE contrast plus gamma lift before detection; the app
+  auto-detects dark photos by brightness and suggests it. Full
+  night training data is future work — enhancement is honest help,
+  not a fake claim."

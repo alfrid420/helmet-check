@@ -13,9 +13,29 @@ separately, with green/red boxes and a rider count. Plus a heatmap
 showing which part of the photo the model looked at, an impact
 dashboard, and a downloadable session report (CSV).
 
+**Winning-impact features (v6):**
+- 🧾 **Violation evidence report (PDF)** — every flagged no-helmet
+  rider is captured with timestamp, checkpoint/location, confidence
+  and the annotated photo; one click downloads a police-ready PDF
+  (summary page + one evidence page per violation, with a
+  human-verification disclaimer — AI evidence, not auto-challan).
+- 🛡️ **Safety score** — one 0–100 checkpoint score with grade
+  (A+ to E): compliance % minus 2 points per flagged violation.
+- 🌙 **Night / low-light enhancement** — CLAHE + gamma lift toggle;
+  dark photos are auto-detected (brightness check) and suggested.
+  Before/after shown side by side, detection runs on the enhanced
+  image.
+- 📊 **Traffic-police dashboard** — compliance, violations, safety
+  score, checks by source, evidence count, CSV + evidence PDF +
+  📲 shareable PNG report card for WhatsApp/LinkedIn.
+
 ![HelmetCheck live camera](screenshots_live.png)
 
 ![HelmetCheck multi-rider](screenshots_multi.png)
+
+![HelmetCheck police dashboard](screenshots_police_dashboard.png)
+
+![HelmetCheck night mode](screenshots_night_mode.png)
 
 ![HelmetCheck verdict](screenshots_verdict.png)
 
@@ -90,9 +110,12 @@ Single-rider accuracy stays **95.4%** as before.
    in Streamlit secrets and it is used automatically).
 5. **Video check** — upload a clip, frames are sampled and checked,
    with a per-frame table and helmet/no-helmet split.
-6. **Impact dashboard** — session compliance %, flagged riders, and a
-   downloadable CSV safety-audit report.
-7. **Finer heatmap** — 9×9 occlusion grid, smoothed, overlay only
+6. **Police dashboard + evidence report (v6)** — session compliance,
+   safety score (0–100, graded), timestamped violation evidence PDF
+   with annotated photos, CSV audit, shareable PNG report card.
+7. **Night-mode enhancement (v6)** — CLAHE + gamma for low-light
+   photos, auto-suggested when brightness is low.
+8. **Finer heatmap** — 9×9 occlusion grid, smoothed, overlay only
    where the model actually looked.
 
 ## How it works
@@ -147,11 +170,13 @@ heads return a low-confidence warning by design.
 ## Future work
 - Improve multi-rider recall (fine-tuned head detector)
 - Number-plate reading for automatic challan / gate entry
-- Night and rain augmentation, Indian traffic fine-tuning
+- Rain augmentation, Indian traffic fine-tuning (night enhancement shipped in v6)
 
 ## Project structure
 ```
 app.py                    Streamlit UI (photo/live camera/video/dashboard)
+evidence.py               Evidence PDF, safety score, night enhancement,
+                          shareable report card
 live_camera.py            Realtime WebRTC processor (background inference,
                           frame skipping, live green/red overlay)
 test_live_camera.py       Simulated-stream test for the live path

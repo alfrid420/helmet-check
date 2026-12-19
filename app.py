@@ -22,6 +22,8 @@ import cv2
 import numpy as np
 import streamlit as st
 
+from evidence import (brightness, enhance_low_light, is_low_light,
+                      make_evidence_pdf, make_share_card, safety_score)
 from heatmap import occlusion_heatmap
 from multi_rider import check_multi, summarise
 from predict import UNCERTAIN_BELOW, predict
@@ -303,6 +305,9 @@ st.markdown(f"""
       <span class="pill">📸 Photo · Video</span>
       <span class="pill">👥 Multi-rider detection</span>
       <span class="pill">🔍 Explainable heatmap</span>
+      <span class="pill">🧾 Violation evidence PDF</span>
+      <span class="pill">🌙 Night-mode enhancement</span>
+      <span class="pill">🛡️ Safety score</span>
     </div>
   </div>
   <div class="hero-visual">
@@ -326,12 +331,31 @@ st.markdown(f"""
 
 if "history" not in st.session_state:
     st.session_state.history = []  # session checks for the dashboard
+if "evidence" not in st.session_state:
+    st.session_state.evidence = []  # flagged riders + photo evidence
 
 
-def record(source, name, label, conf):
+def record(source, name, label, conf, location=""):
+    now = datetime.now()
     st.session_state.history.append({
-        "time": datetime.now().strftime("%H:%M:%S"), "source": source,
-        "file": name, "verdict": label, "confidence_%": round(conf, 1)})
+        "time": now.strftime("%H:%M:%S"),
+        "timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "source": source, "location": location or "Not specified",
+        "file": name, "verdict": label,
+        "confidence_%": round(conf, 1)})
+
+
+def capture_evidence(source, name, conf, img_bgr, location=""):
+    """Store a flagged rider as timestamped photo evidence."""
+    ok, buf = cv2.imencode(".jpg", img_bgr,
+                           [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if ok:
+        st.session_state.evidence.append({
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "source": source, "file": name, "verdict": "No Helmet",
+            "confidence_%": round(conf, 1),
+            "location": location or "Not specified",
+            "image_jpeg": buf.tobytes()})
 
 
 def section(eyebrow, title, sub=""):
@@ -363,7 +387,7 @@ def verdict_html(label, conf, secs, note):
     </div>"""
 
 
-def show_verdict(name, img, source, key):
+def show_verdict(name, img, source, key, location=""):
     # Multi-rider first: find every rider, classify each head.
     start = time.time()
     riders, annotated = check_multi(img)
@@ -372,7 +396,10 @@ def show_verdict(name, img, source, key):
         total, helmet_n, danger_n = summarise(riders)
         for r in riders:
             record(source, f"{name} rider #{r['index']}",
-                   r["label"], r["confidence"])
+                   r["label"], r["confidence"], location)
+            if r["label"] != "Helmet":
+                capture_evidence(source, f"{name} rider #{r['index']}",
+                                 r["confidence"], annotated, location)
         css = "danger" if danger_n else "safe"
         icon = "🚨" if danger_n else "✅"
         st.markdown(f"""
@@ -399,7 +426,16 @@ def show_verdict(name, img, source, key):
     start = time.time()
     label, conf = predict(img)
     secs = time.time() - start
-    record(source, name, label, conf)
+    record(source, name, label, conf, location)
+    if label != "Helmet" and conf >= UNCERTAIN_BELOW:
+        flagged = img.copy()
+        cv2.rectangle(flagged, (0, 0), (flagged.shape[1] - 1,
+                                       flagged.shape[0] - 1),
+                      (0, 0, 230), max(4, flagged.shape[1] // 160))
+        cv2.putText(flagged, f"NO HELMET {conf:.0f}%",
+                    (18, 52), cv2.FONT_HERSHEY_SIMPLEX, 1.3,
+                    (0, 0, 230), 3, cv2.LINE_AA)
+        capture_evidence(source, name, conf, flagged, location)
     if conf < UNCERTAIN_BELOW:
         note = "Low confidence — please use a clearer, closer photo."
     elif label == "Helmet":
@@ -449,6 +485,15 @@ with tab_photo:
                     chosen = os.path.join(BASE, "samples", name)
         st.caption("Blurry or tiny heads get a low-confidence warning, "
                    "not a fake sure answer.")
+        location = st.text_input(
+            "📍 Checkpoint / location (goes on the evidence report)",
+            placeholder="e.g. Miyapur signal, Hyderabad",
+            key="checkpoint_location")
+        night_mode = st.toggle(
+            "🌙 Night / low-light enhancement",
+            value=False, key="night_mode",
+            help="CLAHE + gamma lift before detection. Dark photos "
+                 "are auto-detected and suggested below.")
     images = []
     if uploaded:
         for f in uploaded:
@@ -475,7 +520,22 @@ with tab_photo:
               </div>
             </div>""", unsafe_allow_html=True)
         for i, (name, img) in enumerate(images):
-            show_verdict(name, img, "photo", f"photo_{i}_{name}")
+            dark = is_low_light(img)
+            if dark and not night_mode:
+                st.warning(f"🌙 {name} looks low-light "
+                           f"(brightness {brightness(img):.0f}/255). "
+                           "Turn on Night-mode enhancement for a "
+                           "fairer check.")
+            if night_mode:
+                enhanced = enhance_low_light(img)
+                a, b = st.columns(2)
+                a.image(cv2.cvtColor(img, cv2.COLOR_BGR2RGB),
+                        caption=f"{name} — original")
+                b.image(cv2.cvtColor(enhanced, cv2.COLOR_BGR2RGB),
+                        caption="Night-mode enhanced (checked)")
+                img = enhanced
+            show_verdict(name, img, "photo", f"photo_{i}_{name}",
+                         location=location)
 
 with tab_cam:
     section("Live · Realtime", "Live camera — realtime detection",
@@ -620,10 +680,12 @@ with tab_video:
                                   for r in rows])
 
 with tab_dash:
-    section("Safety audit", "Impact dashboard — this session",
-            "Every check this session, counted live. At a parking gate "
-            "or fleet depot this becomes the daily safety audit: who was "
-            "flagged, when, and how confident the model was.")
+    section("Traffic police · Safety audit",
+            "Police dashboard — this session",
+            "Every check this session, counted live, with a safety "
+            "score for the checkpoint and a timestamped evidence "
+            "report (PDF) for every flagged rider — ready for human "
+            "verification before any challan.")
     hist = st.session_state.history
     if not hist:
         st.markdown("""
@@ -653,12 +715,43 @@ with tab_dash:
             <div class="big">{helmet_n/total*100:.0f}%</div>
             <div class="small">helmet compliance</div></div>
         </div>""", unsafe_allow_html=True)
+        score = safety_score(hist)
+        st.markdown(f"""
+        <div class="verdict {'safe' if (score['score'] or 0) >= 70 else 'danger'}">
+          <div class="v-icon">🛡️</div>
+          <div class="v-label">Safety score {score['score']}/100 ·
+          Grade {score['grade']}</div>
+          <div class="v-note">{score['label']} — compliance %
+          minus 2 points per flagged violation (cap 20).</div>
+          <div class="conf-track" style="margin-top:18px">
+            <div class="conf-fill" style="width:{score['score']}%"></div>
+          </div>
+        </div>""", unsafe_allow_html=True)
+        by_source = {}
+        for h in hist:
+            by_source[h["source"]] = by_source.get(h["source"], 0) + 1
+        st.caption("Checks by source: " + " · ".join(
+            f"{k} {v}" for k, v in sorted(by_source.items()))
+            + f" · 🧾 {len(st.session_state.evidence)} evidence "
+              "photo(s) captured")
         st.dataframe(hist, use_container_width=True)
+        loc = st.session_state.get("checkpoint_location", "")
+        d1, d2, d3 = st.columns(3)
+        d1.download_button(
+            "🧾 Evidence report (PDF)",
+            make_evidence_pdf(st.session_state.evidence, hist, loc),
+            "helmetcheck_evidence_report.pdf", "application/pdf",
+            use_container_width=True)
+        d3.download_button(
+            "📲 Shareable report card (PNG)",
+            make_share_card(hist, loc),
+            "helmetcheck_safety_report.png", "image/png",
+            use_container_width=True)
         buf = io.StringIO()
         writer = csv.DictWriter(buf, fieldnames=list(hist[0].keys()))
         writer.writeheader()
         writer.writerows(hist)
-        st.download_button("⬇️ Download session report (CSV)",
+        d2.download_button("⬇️ Session report (CSV)",
                            buf.getvalue(), "helmetcheck_report.csv",
                            "text/csv", use_container_width=True)
 
@@ -693,7 +786,7 @@ st.markdown(f"""
   AUC {METRICS['test_auc']:.3f} on {METRICS['test_images']} crops<br>
   Multi-rider: finds each rider in a group photo and checks every
   head separately (81.0% of annotated heads found in held-out group
-  photos, 93.3% classified correctly). Next: number-plate reading.<br>
+  photos, 93.3% classified correctly). Violation evidence PDF, safety score, night-mode and shareable report card included. Next: number-plate reading.<br>
   Dataset: Hugging Face harijawahar/Helmet_Detection (Roboflow export) ·
   Helmets cut death risk by 42% (WHO) — wear one. 🪖
 </div>
