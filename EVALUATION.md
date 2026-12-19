@@ -126,3 +126,43 @@ Full suite: **61 passed**.
 - No independent external dataset was available locally today, so
   no external-set claim is made. Next step: evaluate on a
   separately sourced road dataset before any deployment claim.
+
+## 5. High-recall staged photo ensemble (2026-12-19, final)
+
+Photo mode now runs staged passes, base first so well-localised
+boxes win de-duplication: base YOLO11n@960 + YOLO11s@640, then
+flip passes, then a YOLO11n@1600 (+flip) rescue pass kept only
+for small heads (<=6.25% of frame width) — the tiny/distant
+riders the base ensemble misses. Person-box containment >0.6
+de-duplicates re-detected bodies; large low-score person boxes
+in rescue stages are filtered. Tiling and larger single-pass
+ensembles were tried and rejected (more extras, worse F1).
+Video keeps the faster base ensemble; live keeps its strict
+single-pass profile. Same held-out set as section 3:
+
+| Metric | Before | Final staged |
+|---|---:|---:|
+| Detection recall | 252/311 = 81.0% | **257/311 = 82.6%** |
+| Detected / extras | 368 / 116 | 372 / 115 |
+| Precision proxy | 68.5% | **69.1%** |
+| F1 proxy | 0.742 | **0.753** |
+| Classification acc. on matched | 93.3% | 91.4% |
+| Matched on motorcycle | 218/252 = 86.5% | 230/257 = 89.5% |
+| No-Helmet state TP / FP (matched) | 16 / 2 | 16 / 4 |
+| No-Helmet state precision | 88.9% | 80.0% |
+| Extra detections flagged No Helmet | 5 | 5 |
+
+Per split: valid 170/203 = 83.7% recall (detected 250, extras
+80, precision proxy 68.0%, F1 0.751); test 87/108 = 80.6%
+(detected 122, extras 35, precision proxy 71.3%, F1 0.757).
+States by GT: helmet -> Helmet 179 / No Helmet 4 / Review 48;
+no-helmet -> Helmet 1 / No Helmet 16 / Review 9.
+
+Honest tradeoff: recall, precision proxy and F1 improved, but
+matched classification (93.3% -> 91.4%) and No-Helmet-state
+precision (88.9% -> 80.0%, two extra false flags) got worse.
+Recall is still not near-perfect: 54 of 311 annotated heads are
+missed, mostly tiny, distant or occluded. Human review of every
+flag remains required. Configuration was selected mainly on the
+valid split; test is reported, not tuned on, apart from the
+final comparison above.

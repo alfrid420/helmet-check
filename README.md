@@ -14,6 +14,66 @@ showing which part of the photo the model looked at, a review dashboard,
 and downloadable evidence reports (PDF/CSV/JSON).
 
 
+## Submission guide — 8 sections
+
+### 1. Problem and theme
+Theme: protecting two-wheeler riders and pedestrians. Helmet
+use cuts death risk by about 42% and head-injury risk by about
+69% (WHO), but manual checking at signals and gates does not
+scale. Full problem statement: `IDEA_DOCUMENT.md`.
+
+### 2. Solution and users
+Demo, Photo, Live camera, Video and Report tabs. Every rider
+gets Helmet, No Helmet or Needs Review. Users: traffic
+checkpoints, colleges, offices and delivery fleets. Uncertain
+or unassociated people are never violations, and there is no
+automatic challan.
+
+### 3. How it works
+YOLO11 ensemble + YuNet find riders and motorcycles; motorcycle
+association decides violation eligibility; MobileNetV2 features
++ SVM classify each head crop; precision-first thresholds give
+the three states. Photo mode uses a high-recall 1600px + flip
+ensemble; live mode uses a separate strict fast profile with
+temporal confirmation. Detail: `ARCHITECTURE.md`.
+
+### 4. Dataset and training
+Public Hugging Face `harijawahar/Helmet_Detection` dataset
+(Roboflow export, 1,518 images, COCO Helmet/NOHelmet boxes),
+credited here and in `EVALUATION.md`. Head crops train the
+classifier; YOLO11/YuNet/MobileNetV2 are pretrained models used
+via ONNX. Held-out splits are never trained on.
+
+### 5. Results and evidence
+Single-rider: 95.4% accuracy on 583 held-out crops, 96.2%
+no-helmet recall. Multi-rider: final recall, precision proxy,
+F1, extras and matched classification on 86 group photos / 311
+annotated heads are in `EVALUATION.md` and
+`deployment_simulation/report.json`. Simulated checkpoint feed:
+`DEPLOYMENT_READINESS.md`. No real roadside pilot yet.
+
+### 6. Demo, video and pitch
+Live demo: https://helmet-check.streamlit.app/ · Repository:
+https://github.com/alfrid420/helmet-check · Pitch deck:
+`HelmetCheck_Pitch_Deck.pdf` · Demo video (≤2 min, 20/70/30):
+Drive link in `SUBMISSION_PACK.md`.
+
+### 7. Run it
+`pip install -r requirements.txt` then
+`streamlit run app.py`. Tests: `pytest -q tests`.
+Simulation: `python checkpoint_simulation.py`.
+The optional FastAPI service (`api.py`) has no authentication
+and is local/demo only — bind `127.0.0.1`.
+
+### 8. Limitations, safety and future
+Multi-rider recall is not near-perfect; tiny, distant or
+occluded heads are missed and crowded scenes add Needs Review
+boxes. Human verification is required before any action.
+Future: more Indian traffic data, fine-tuned detector,
+supervised gate pilot against the acceptance gates in
+`DEPLOYMENT_READINESS.md`, then checkpoint rollout.
+
+
 ## Latest additions — only 3 (Riders / Pedestrians theme)
 
 Deliberately capped at three additions; quality over feature count:
@@ -28,7 +88,7 @@ Deliberately capped at three additions; quality over feature count:
    (en-IN / hi-IN / te-IN), no server TTS. Priority: triple-riding →
    no-helmet → Needs Review → all-helmet. A **Needs Review scene never
    says “safe”** — it asks for a manual check.
-3. **One-tap Judge Demo tab** — the **first tab** in the app. One tap
+3. **One-tap Demo tab** — the **first tab** in the app. One tap
    runs the full story on bundled samples with no upload: a group
    sample with per-rider verdicts, then a no-motorcycle sample that
    correctly returns **Needs Review** (never a false violation), with
@@ -38,11 +98,11 @@ Deliberately capped at three additions; quality over feature count:
 
 **65 tests passed** (`pytest -q tests`). Headline numbers unchanged:
 **95.4%** single-rider accuracy, **96.2%** no-helmet recall,
-**81.0%** multi-rider heads found, **93.3%** matched riders correct.
+**82.6%** multi-rider heads found, **91.4%** matched riders correct.
 
-![HelmetCheck Judge Demo tab](screenshots_judge_demo.png)
+![HelmetCheck Demo tab](screenshots_judge_demo.png)
 
-![HelmetCheck Judge Demo run](screenshots_judge_demo_run.png)
+![HelmetCheck Demo run](screenshots_judge_demo_run.png)
 
 ## v7 upgrade — reliability & responsible AI
 - **Three states everywhere:** 🟢 Helmet · 🔴 No Helmet · 🟡 Needs
@@ -131,7 +191,7 @@ Premium dark UI, fully responsive — desktop and mobile:
 | AUC | — | **0.988** |
 | Held-out test crops | 583 | 583 (504 helmet, 79 no-helmet) |
 | Confusion | TP 457 · TN 73 · FP 6 · FN 47 | TP 480 · TN 76 · FP 3 · FN 24 |
-| Speed (CPU, no GPU) | ~1 sec/photo | `predict` 11–15 ms median per head crop; photo ensemble ~880 ms median per group photo; live ~3.7 detection passes/s (see `PERFORMANCE.md`) |
+| Speed (CPU, no GPU) | ~1 sec/photo | `predict` 11–15 ms median per head crop; staged photo ensemble a few seconds per group photo on this VM (median 3.6 s under load in simulation; live profile separate and fast); live ~3.7 detection passes/s (see `PERFORMANCE.md`) |
 
 5-fold cross-validation inside the train split: **95.7% accuracy**.
 The decision threshold and confidence calibration were chosen on
@@ -150,8 +210,8 @@ counts riders. No rider found → Needs Review (v7: never a whole-photo guess).
 
 **Honest multi-rider evaluation** (`eval_multi.py`, held-out
 valid+test group photos, 86 images, 311 annotated heads):
-- **81.0%** of annotated heads found (252/311)
-- **93.3%** of matched riders classified correctly
+- **82.6%** of annotated heads found (257/311)
+- **91.4%** of matched riders classified correctly
   (helmet 210/226, no-helmet 25/26)
 - Extra detections happen in crowded scenes (background people,
   unlabelled riders — dataset annotations are incomplete there).
@@ -195,7 +255,7 @@ Single-rider accuracy stays **95.4%** as before.
    kept as backup for networks that block WebRTC (some need a
    TURN relay — set `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`
    in Streamlit secrets and it is used automatically).
-5. **Video check (v7)** — upload a clip; riders are detected per
+5. **Video (v7)** — upload a clip; riders are detected per
    sampled frame, tracked with persistent IDs, and collapsed into
    deduped timestamped violation events, with annotated MP4
    playback/download.
@@ -225,9 +285,9 @@ Single-rider accuracy stays **95.4%** as before.
 pip install -r requirements.txt
 streamlit run app.py
 ```
-Tabs: 🏆 Judge demo (first tab, one tap, no upload) ·
-📸 Photo check (batch + samples) · 🎥 Live camera
-(realtime WebRTC, back camera default) · 🎬 Video check ·
+Tabs: 🏆 Demo (first tab, one tap, no upload) ·
+📸 Photo (batch + samples) · 🎥 Live camera
+(realtime WebRTC, back camera default) · 🎬 Video ·
 📊 Impact / review dashboard + evidence PDF/CSV/JSON exports.
 
 Live-camera test (simulated stream, no webcam needed):

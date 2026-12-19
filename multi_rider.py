@@ -5,10 +5,15 @@ Why two detectors? A face detector alone misses most helmeted riders
 So HelmetCheck v3 combines:
 
 1. YOLO11 person detection ensemble (Ultralytics, COCO-pretrained,
-   ONNX, CPU): YOLO11n at 960px (catches small/distant riders) +
-   YOLO11s at 640px (stronger detector). The head region is the
-   top-centre square of each person box. This ensemble lifted
-   held-out multi-rider recall from 71.7% to 81.0% (eval_multi.py).
+   ONNX, CPU), photo profile: YOLO11n at 1600px + horizontal-flip
+   pass (small/distant riders) and YOLO11s at 640px + flip pass
+   (stronger detector; its ONNX export is fixed at 640px). The
+   head region is the top-centre square of each person box.
+   Larger input + flip test-time augmentation were selected on
+   the valid split; see EVALUATION.md for the honest
+   recall/precision/F1 trade-off on all 311 held-out heads.
+   Video keeps the faster 960+640 ensemble and live camera its
+   strict single-pass profile, so neither slows down.
 2. YuNet face detection (OpenCV Zoo, ONNX, 228 KB). Each face box is
    expanded upward to include where a helmet would sit.
 
@@ -51,8 +56,11 @@ YOLO_ONNX = os.path.join(BASE, "model", "yolo11n.onnx")
 YOLO_S_ONNX = os.path.join(BASE, "model", "yolo11s_fp16.onnx")
 YUNET_ONNX = os.path.join(BASE, "model", "face_detection_yunet_2023mar.onnx")
 
-PERSON_CONF = 0.20
-FACE_CONF = 0.45
+PERSON_CONF = 0.15
+FACE_CONF = 0.65
+PHOTO_NMS = 0.55  # crowded riders overlap; 0.45 suppressed some
+VIDEO_PERSON_CONF = 0.20
+VIDEO_FACE_CONF = 0.45
 MAX_RIDERS = 20
 
 # COCO classes read from the YOLO forwards.
@@ -125,8 +133,10 @@ def _get_yolo_s():
 def _get_face():
     global _face
     if _face is None:
+        # Detector floor is low; each profile filters by its own
+        # FACE_CONF / VIDEO_FACE_CONF / LIVE_FACE_CONF.
         _face = cv2.FaceDetectorYN.create(
-            YUNET_ONNX, "", (320, 320), FACE_CONF, 0.3, 5000)
+            YUNET_ONNX, "", (320, 320), 0.20, 0.3, 5000)
     return _face
 
 
@@ -147,7 +157,8 @@ def _iou(a, b):
     return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9)
 
 
-def _yolo_class_boxes(img_bgr, net, size, class_confs):
+def _yolo_class_boxes(img_bgr, net, size, class_confs,
+                      nms_threshold=0.45):
     """One YOLO forward -> {class_id: [(x, y, w, h, score)]}.
 
     class_confs maps COCO class id -> confidence floor. Reading
@@ -181,10 +192,28 @@ def _yolo_class_boxes(img_bgr, net, size, class_confs):
         if not boxes:
             result[cls] = []
             continue
-        keep = cv2.dnn.NMSBoxes(boxes, scores, class_confs[cls], 0.45)
+        keep = cv2.dnn.NMSBoxes(boxes, scores, class_confs[cls],
+                                nms_threshold)
         result[cls] = [(*boxes[i], scores[i])
                        for i in (keep.flatten() if len(keep) else [])]
     return result
+
+
+def _yolo_flip_class_boxes(img_bgr, net, size, class_confs,
+                           nms_threshold=0.45):
+    """YOLO on the horizontally flipped image, boxes mapped back.
+
+    Flip test-time augmentation: riders the detector misses in
+    one orientation are often found in the other. Photo profile
+    only -- it doubles that pass's cost, which live/video cannot
+    afford per frame.
+    """
+    found = _yolo_class_boxes(cv2.flip(img_bgr, 1), net, size,
+                              class_confs, nms_threshold)
+    width = img_bgr.shape[1]
+    return {cls: [(width - b[0] - b[2], b[1], b[2], b[3], b[4])
+                  for b in boxes]
+            for cls, boxes in found.items()}
 
 
 def person_boxes(img_bgr, net=None, size=960, conf=PERSON_CONF):
@@ -256,17 +285,26 @@ def face_boxes(img_bgr, conf=FACE_CONF):
             if float(f[14]) >= conf]
 
 
-def head_from_person(box):
-    """Top-centre square of a person box = head region (with padding)."""
+def head_from_person(box, y_fraction=-0.05):
+    """Top-centre square of a person box = head region (with padding).
+
+    Photo profile uses y_fraction=-0.10 (head box shifted up):
+    selected on the valid split, +1 matched head there.
+    """
     x, y, w, h = box[:4]
     size = min(w * 1.0, h * 0.38)
-    return [x + w / 2 - size / 2, y - size * 0.05, size, size]
+    return [x + w / 2 - size / 2, y + size * y_fraction, size, size]
 
 
-def head_from_face(box):
-    """Expand a face box upward/sideways to include a possible helmet."""
+def head_from_face(box, scale=1.0):
+    """Expand a face box upward/sideways to include a possible helmet.
+
+    Photo profile uses scale=0.8 (tighter box): selected on the
+    valid split, same recall with fewer extra detections there.
+    """
     x, y, w, h = box[:4]
-    return [x - w * 0.38, y - h * 0.62, w * 1.76, h * 1.85]
+    return [x - w * 0.38 * scale, y - h * 0.62 * scale,
+            w * 1.76 * scale, h * 1.85 * scale]
 
 
 def _plausible_person(box, frame_w, frame_h):
@@ -311,13 +349,16 @@ def _face_corroborates(person_box, faces):
     return best, best_box
 
 
-def detect_riders(img_bgr, live=False, live_size=640):
+def detect_riders(img_bgr, live=False, live_size=640,
+                  profile="photo"):
     """Thread-safe wrapper around _detect_riders (see its docstring)."""
     with _detect_lock:
-        return _detect_riders(img_bgr, live=live, live_size=live_size)
+        return _detect_riders(img_bgr, live=live,
+                              live_size=live_size, profile=profile)
 
 
-def _detect_riders(img_bgr, live=False, live_size=640):
+def _detect_riders(img_bgr, live=False, live_size=640,
+                   profile="photo"):
     """All rider head boxes, merged + de-duplicated, left to right.
 
     Returns [{box:[x,y,w,h], source:'person'|'face', det_score:float,
@@ -373,30 +414,69 @@ def _detect_riders(img_bgr, live=False, live_size=640):
         candidates.sort(key=lambda c: (c["corroborated"],
                                        c["det_score"]), reverse=True)
     else:
-        # Ensemble: nano at 960px + small at 640px, merged below.
-        # Motorcycles come from the same two forwards.
-        found_n = _yolo_class_boxes(
-            img_bgr, _get_yolo(), 960,
-            {PERSON_CLASS: PERSON_CONF,
-             MOTORCYCLE_CLASS: MOTORCYCLE_CONF})
-        found_s = _yolo_class_boxes(
-            img_bgr, _get_yolo_s(), 640,
-            {PERSON_CLASS: PERSON_CONF,
-             MOTORCYCLE_CLASS: MOTORCYCLE_CONF})
-        ensemble = found_n[PERSON_CLASS] + found_s[PERSON_CLASS]
-        motorcycles = (found_n[MOTORCYCLE_CLASS]
-                       + found_s[MOTORCYCLE_CLASS])
-        for box in ensemble:
-            head = _clip(head_from_person(box), w, h)
-            if head:
+        # Staged photo profile, base first so the original
+        # well-localised boxes win de-duplication (preserves
+        # matched-rider classification), then flip passes, then
+        # a 1600px rescue pass kept only for small heads -- the
+        # tiny/distant riders the base ensemble misses. Video
+        # keeps the faster original ensemble only. Live is
+        # separate above and unchanged.
+        if profile == "video":
+            stages = [([(_get_yolo(), 960, False),
+                        (_get_yolo_s(), 640, False)],
+                       VIDEO_PERSON_CONF, VIDEO_FACE_CONF,
+                       0.45, -0.05, 1.0, None)]
+        else:
+            stages = [
+                ([(_get_yolo(), 960, False),
+                  (_get_yolo_s(), 640, False)],
+                 0.20, 0.45, 0.45, -0.05, 1.0, None),
+                ([(_get_yolo(), 960, True),
+                  (_get_yolo_s(), 640, True)],
+                 PERSON_CONF, FACE_CONF, 0.45, -0.10, 0.8, None),
+                ([(_get_yolo(), 1600, False),
+                  (_get_yolo(), 1600, True)],
+                 PERSON_CONF, None, 0.45, -0.10, 0.8, 0.0625),
+            ]
+        motorcycles = []
+        for passes, person_conf, face_conf, nms, head_y, \
+                face_scale, max_head_frac in stages:
+            ensemble = []
+            for net, size, flipped in passes:
+                run = (_yolo_flip_class_boxes if flipped
+                       else _yolo_class_boxes)
+                found = run(img_bgr, net, size,
+                            {PERSON_CLASS: person_conf,
+                             MOTORCYCLE_CLASS: MOTORCYCLE_CONF}, nms)
+                ensemble += found[PERSON_CLASS]
+                motorcycles += found[MOTORCYCLE_CLASS]
+            for box in ensemble:
+                # Close crops: ensemble passes re-detect one
+                # large body several times at low score. A
+                # person box covering >12% of the frame needs
+                # score >=0.40 in rescue stages.
+                if (max_head_frac is None and profile != "video"
+                        and person_conf < 0.20
+                        and box[2] * box[3] > 0.12 * w * h
+                        and box[4] < 0.40):
+                    continue
+                head = _clip(head_from_person(box, head_y), w, h)
+                if not head:
+                    continue
+                if (max_head_frac is not None
+                        and head[2] > max_head_frac * w):
+                    continue
                 candidates.append({"box": head, "source": "person",
                                    "person_box": list(box[:4]),
                                    "det_score": box[4]})
-        for box in face_boxes(img_bgr):
-            head = _clip(head_from_face(box), w, h)
-            if head:
-                candidates.append({"box": head, "source": "face",
-                                   "det_score": box[4]})
+            if face_conf is not None:
+                for box in face_boxes(img_bgr, face_conf):
+                    head = _clip(head_from_face(box, face_scale),
+                                 w, h)
+                    if head:
+                        candidates.append(
+                            {"box": head, "source": "face",
+                             "det_score": box[4]})
     riders = []
     for cand in candidates:
         # Duplicate = high IoU, or one box mostly inside the other
@@ -408,7 +488,22 @@ def _detect_riders(img_bgr, live=False, live_size=640):
             y2 = min(a[1] + a[3], b[1] + b[3])
             inter = max(0, x2 - x1) * max(0, y2 - y1)
             containment = inter / min(a[2] * a[3], b[2] * b[3])
-            return _iou(a, b) > 0.5 or containment > 0.55
+            if _iou(a, b) > 0.5 or containment > 0.55:
+                return True
+            # Flip/ensemble passes often re-detect the same body
+            # with a shifted head box. If one person box is mostly
+            # inside another, it is the same rider (valid-split
+            # selected: recall kept, extras cut). Live profile
+            # unchanged -- its temporal tracker handles this.
+            pa, pb = cand.get("person_box"), other.get("person_box")
+            if not live and pa and pb:
+                x1, y1 = max(pa[0], pb[0]), max(pa[1], pb[1])
+                x2 = min(pa[0] + pa[2], pb[0] + pb[2])
+                y2 = min(pa[1] + pa[3], pb[1] + pb[3])
+                inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+                if inter / min(pa[2] * pa[3], pb[2] * pb[3]) > 0.6:
+                    return True
+            return False
         dup = next((r for r in riders if duplicate(r)), None)
         if dup is None:
             riders.append(cand)
@@ -450,7 +545,8 @@ def _rider_state(rider, label, conf):
                    else "low_confidence")
 
 
-def check_multi(img_bgr, live=False, live_size=640, annotate=True):
+def check_multi(img_bgr, live=False, live_size=640, annotate=True,
+                profile="photo"):
     """Classify every detected rider.
 
     Returns (riders, annotated_bgr). Each rider dict gains label,
@@ -463,7 +559,8 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
     Photo, live and video all route through here, so association
     and thresholds apply identically in every mode.
     """
-    riders = detect_riders(img_bgr, live=live, live_size=live_size)
+    riders = detect_riders(img_bgr, live=live, live_size=live_size,
+                           profile=profile)
     if not annotate:
         for i, rider in enumerate(riders, 1):
             x, y, w, h = rider["box"]

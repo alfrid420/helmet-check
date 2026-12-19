@@ -563,14 +563,10 @@ st.markdown(f"""
   <div>
     <span class="badge"><span class="dot"></span> Road Safety · Live Demo</span>
     <h1>Helmet<span class="grad">Check</span></h1>
-    <p class="sub">Is the rider wearing a helmet? Check a <b>photo, video
-    or live camera</b> — every rider is checked separately, and uncertain
-    cases go to human review, never an automatic violation.</p>
-    <div class="pills">
-      <span class="pill">Photo check</span>
-      <span class="pill">Live camera</span>
-      <span class="pill">Evidence report</span>
-    </div>
+    <p class="sub">Check if riders are wearing helmets — by
+    <b>photo, live camera or video</b>.</p>
+    <p class="sub">Green: helmet &nbsp;·&nbsp; Red: no helmet
+    &nbsp;·&nbsp; Yellow: needs review</p>
   </div>
   <div class="hero-visual">
     <img src="data:image/jpeg;base64,{HERO_IMG}" alt="Rider wearing a helmet">
@@ -578,14 +574,6 @@ st.markdown(f"""
       <small>Rider wearing a helmet</small></div>
   </div>
 </div>
-<div class="stats stats-hero">
-  <div class="card"><div class="icon">ACCURACY</div><div class="big">{ACC:.1f}%</div>
-    <div class="small">on {METRICS['test_images']} unseen test images</div></div>
-  <div class="card"><div class="icon">NO-HELMET CAUGHT</div><div class="big">{RECALL:.1f}%</div>
-    <div class="small">of riders without a helmet were flagged</div></div>
-</div>
-<p class="who-line">Why it matters: helmets reduce the risk of death by
-<b>42%</b> and head injury by <b>69%</b> (WHO).</p>
 """, unsafe_allow_html=True)
 
 _missing_models = validate_models()
@@ -782,50 +770,44 @@ def show_verdict(name, img, source, key, location="", mode="auto"):
              use_container_width=True,
              caption=f"{name} — green: helmet · red: no helmet · "
                      "yellow: needs review · purple: scene flag")
-    st.dataframe([{"rider": r["index"], "verdict": r["state"],
-                   "confidence_%": round(r["confidence"], 1),
-                   "on_motorcycle": bool(r.get("on_motorcycle"))}
-                  for r in riders], use_container_width=True)
+    with st.expander("Details"):
+        st.dataframe([{"rider": r["index"], "verdict": r["state"],
+                       "confidence_%": round(r["confidence"], 1),
+                       "on_motorcycle": bool(r.get("on_motorcycle"))}
+                      for r in riders], use_container_width=True)
     voice_button(riders, alerts, key)
     return riders[0]["state"], riders[0]["confidence"]
 
 
 tab_judge, tab_photo, tab_cam, tab_video, tab_dash = st.tabs(
-    ["Judge demo", "Photo check", "Live camera",
-     "Video check", "Impact dashboard"])
+    ["Demo", "Photo", "Live camera", "Video", "Report"])
 
 with tab_judge:
-    section("One tap · 60 seconds", "Judge demo mode",
-            "Runs the full story on bundled samples: group riders, "
-            "responsible Needs Review and voice alert. "
-            "No upload needed.")
-    if st.button("Run judge demo", use_container_width=True,
+    section("Start here", "Try the demo",
+            "One tap. No upload needed.")
+    if st.button("Run demo", use_container_width=True,
                  key="judge_demo_run"):
         st.session_state.judge_demo = True
     if st.session_state.get("judge_demo"):
-        st.markdown("**Step 1 — Group photo, per-rider verdicts**")
+        st.markdown("**1. Group photo**")
         demo_img = cv2.imread(os.path.join(
             BASE, "samples", "multi_riders.jpg"))
         show_verdict("multi_riders.jpg", demo_img, "judge-demo",
                      "judge1", "Miyapur signal, Hyderabad")
-        st.markdown("**Step 2 — No motorcycle in frame = "
-                    "Needs Review, never a false violation**")
+        st.markdown("**2. Unclear photo — sent for review, "
+                    "not marked as a violation**")
         demo_img2 = cv2.imread(os.path.join(
             BASE, "samples", "multi_mixed.jpg"))
         show_verdict("multi_mixed.jpg", demo_img2, "judge-demo",
                      "judge2", "Miyapur signal, Hyderabad")
-        st.markdown("**Step 3 — What judges just saw:** per-rider "
-                    "boxes, triple-riding review flag, "
-                    "Hindi/Telugu/English voice alert, and "
-                    "evidence recorded in the dashboard tab.")
+        st.markdown("**Done.** Open the Report tab to see the "
+                    "saved result.")
 
 with tab_photo:
     left, right = st.columns([1.05, 1], gap="large")
     with left:
-        section("Step 1 · Upload", "Check a rider",
-                "Drop one photo — or a whole batch from a gate camera. "
-                "Group photos work too: every rider is found and "
-                "checked separately, green/red/yellow boxes drawn.")
+        section("Photo", "Check a photo",
+                "Upload a photo, or tap a sample below.")
         uploaded = st.file_uploader(
             "Upload one or more photos (batch works)",
             type=["jpg", "jpeg", "png", "webp"],
@@ -841,26 +823,20 @@ with tab_photo:
                 if cols[i % 3].button(f"Sample {i+1}",
                                       use_container_width=True):
                     chosen = os.path.join(BASE, "samples", name)
-        st.caption("Blurry or tiny heads get a low-confidence warning, "
-                   "not a fake sure answer.")
-        location = st.text_input(
-            "Checkpoint / location (goes on the evidence report)",
-            placeholder="e.g. Miyapur signal, Hyderabad",
-            key="checkpoint_location")
-        mode_label = st.radio(
-            "Photo type", ["Road / group photo (auto per-rider)",
-                           "Close-up single head crop"],
-            key="photo_mode",
-            help="Road mode never guesses from the whole photo if "
-                 "no rider is found — it says Needs Review.")
-        privacy = st.toggle(
-            "Privacy blur (faces/plates on shown + evidence images)",
-            value=False, key="privacy_blur")
-        night_mode = st.toggle(
-            "Night / low-light enhancement",
-            value=False, key="night_mode",
-            help="CLAHE + gamma lift before detection. Dark photos "
-                 "are auto-detected and suggested below.")
+        with st.expander("More options"):
+            location = st.text_input(
+                "Checkpoint / location (goes on the report)",
+                placeholder="e.g. Miyapur signal, Hyderabad",
+                key="checkpoint_location")
+            mode_label = st.radio(
+                "Photo type",
+                ["Road / group photo", "Close-up single head"],
+                key="photo_mode")
+            privacy = st.toggle(
+                "Privacy blur", value=False, key="privacy_blur")
+            night_mode = st.toggle(
+                "Night / low-light enhancement",
+                value=False, key="night_mode")
     images = []
     if uploaded:
         for f in uploaded:
@@ -872,14 +848,13 @@ with tab_photo:
     if chosen:
         images.append((os.path.basename(chosen), cv2.imread(chosen)))
     with right:
-        section("Step 2 · Result", "Verdict")
+        section("Result", "Result")
         if not images:
             st.markdown("""
             <div class="empty-verdict">
               <div class="e-icon">HC</div>
               <div class="e-title">Waiting for a rider photo</div>
-              <div class="e-sub">Upload a photo or tap a sample on the
-              left. The verdict, confidence and heatmap appear here.</div>
+              <div class="e-sub">Your result will appear here.</div>
               <div class="legend">
                 <span>Green: Helmet</span><span>Red: No helmet</span>
                 <span>Yellow: Needs review</span>
@@ -906,17 +881,9 @@ with tab_photo:
                          else "auto")
 
 with tab_cam:
-    section("Live · Realtime", "Live camera — realtime detection",
-            "Tap START, allow camera access, and point the "
-            "<b>back camera</b> at riders. No photo to take: every "
-            "rider is boxed live on the video — "
-            "Green = helmet, red = no helmet, yellow = needs review, with confidence "
-            "and a live count banner. A verdict appears only after "
-            "the same rider is confirmed across frames, so objects "
-            "are not misread as riders. Stable HD (1280×720) is "
-            "requested by default — Full HD pixelates over WebRTC; "
-            "video stays smooth while detection runs in the "
-            "background.")
+    section("Live camera", "Live camera",
+            "Tap START and point the back camera at riders. "
+            "Boxes appear on the video automatically.")
     if WEBRTC_AVAILABLE:
         cam_choice = st.radio(
             "Camera", ["Back camera (default)", "Front camera"],
@@ -997,11 +964,8 @@ with tab_cam:
                 show_verdict("camera photo", img, "camera", "camera")
 
 with tab_video:
-    section("Batch over time", "Video check — per-rider tracking",
-            "Upload a short clip (MP4/MOV/AVI, max 100 MB). Every "
-            "rider is detected per frame, tracked with a persistent "
-            "ID, and violations are deduped — one event per rider, "
-            "timestamped. Green: helmet · red: no helmet · yellow: needs review.")
+    section("Video", "Check a video",
+            "Upload a short clip. Each rider is counted once.")
     video = st.file_uploader("Upload a video",
                              type=["mp4", "mov", "avi", "mkv"])
     n_frames = st.slider("Frames to check", 4, 60, 24)
@@ -1038,6 +1002,7 @@ with tab_video:
               violation event(s)</div>
             </div>""", unsafe_allow_html=True)
             if result["events"]:
+              with st.expander("Details"):
                 st.dataframe(
                     [{"track": e["track_id"], "state": e["state"],
                       "confidence_%": e["confidence"],
@@ -1065,13 +1030,8 @@ with tab_video:
                 os.unlink(tmp_path)
 
 with tab_dash:
-    section("Review · Safety audit",
-            "Review dashboard — this session",
-            "Every check counted live. Needs Review is separate — "
-            "never a violation. Safety score (experimental): "
-            "compliance % over decided riders minus 2 points per "
-            "violation (cap 20). Evidence is for human verification "
-            "before any challan.")
+    section("Report", "Your checks",
+            "Results from this session. Download the report below.")
     hist_all = st.session_state.history
     if not hist_all:
         st.markdown("""
@@ -1126,28 +1086,29 @@ with tab_dash:
                 <div class="conf-fill" style="width:{score['score']}%"></div>
               </div>
             </div>""", unsafe_allow_html=True)
-        ch1, ch2 = st.columns(2)
-        with ch1:
-            st.caption("Compliance % by hour")
-            by_hour = compliance_by_hour(hist)
-            if by_hour:
-                st.bar_chart(by_hour)
-            st.caption("Confidence distribution")
-            st.bar_chart(confidence_histogram(hist))
-        with ch2:
-            st.caption("Violations by day")
-            by_day = violations_by_day(hist)
-            if by_day:
-                st.bar_chart(by_day)
-            st.caption("Checkpoint comparison")
-            st.dataframe(
-                [{"checkpoint": k, **v} for k, v in
-                 checkpoint_comparison(hist).items()],
-                use_container_width=True)
-        st.caption(f"{len(st.session_state.evidence)} evidence "
-                   f"event(s) · model {MODEL_VERSION}")
-        if hist:
-            st.dataframe(hist, use_container_width=True)
+        with st.expander("Detailed analysis"):
+            ch1, ch2 = st.columns(2)
+            with ch1:
+                st.caption("Compliance % by hour")
+                by_hour = compliance_by_hour(hist)
+                if by_hour:
+                    st.bar_chart(by_hour)
+                st.caption("Confidence distribution")
+                st.bar_chart(confidence_histogram(hist))
+            with ch2:
+                st.caption("Violations by day")
+                by_day = violations_by_day(hist)
+                if by_day:
+                    st.bar_chart(by_day)
+                st.caption("Checkpoint comparison")
+                st.dataframe(
+                    [{"checkpoint": k, **v} for k, v in
+                     checkpoint_comparison(hist).items()],
+                    use_container_width=True)
+            st.caption(f"{len(st.session_state.evidence)} evidence "
+                       f"event(s) · model {MODEL_VERSION}")
+            if hist:
+                st.dataframe(hist, use_container_width=True)
         loc = st.session_state.get("checkpoint_location", "")
         d1, d2, d3, d4 = st.columns(4)
         d1.download_button(
@@ -1177,7 +1138,18 @@ with tab_dash:
             "helmetcheck_evidence.csv", "text/csv",
             use_container_width=True)
 
-st.markdown("""
+with st.expander("How it works"):
+    st.markdown(f"""
+<div class="stats stats-hero">
+  <div class="card"><div class="icon">ACCURACY</div><div class="big">{ACC:.1f}%</div>
+    <div class="small">on {METRICS['test_images']} unseen test images</div></div>
+  <div class="card"><div class="icon">NO-HELMET CAUGHT</div><div class="big">{RECALL:.1f}%</div>
+    <div class="small">of riders without a helmet were flagged</div></div>
+</div>
+<p class="who-line">Why it matters: helmets reduce the risk of death by
+<b>42%</b> and head injury by <b>69%</b> (WHO).</p>
+""", unsafe_allow_html=True)
+    st.markdown("""
 <div style="margin-top:38px">
   <div class="eyebrow">Under the hood</div>
   <div class="sec-title">How it works</div>
@@ -1200,16 +1172,9 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-st.markdown(f"""
+st.markdown("""
 <div class="footer">
   <b>HelmetCheck</b> · Road Safety Hackathon 2027<br>
-  Held-out test: <b>{ACC:.1f}% accuracy</b> ·
-  {METRICS['test_balanced_accuracy']*100:.1f}% balanced accuracy ·
-  AUC {METRICS['test_auc']:.3f} on {METRICS['test_images']} crops<br>
-  Multi-rider: finds each rider in a group photo and checks every
-  head separately (81.0% of annotated heads found in held-out group
-  photos, 93.3% classified correctly). Three states: Helmet / No Helmet / Needs Review — uncertain is never a violation. Evidence events carry IDs + SHA-256 hashes for human review.<br>
-  Dataset: Hugging Face harijawahar/Helmet_Detection (Roboflow export) ·
-  Helmets cut death risk by 42% (WHO).
+  Uncertain cases go to human review — never an automatic violation.
 </div>
 """, unsafe_allow_html=True)

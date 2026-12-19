@@ -44,7 +44,7 @@ def analyse_video(path, max_frames=60, sample_every_s=0.5):
                 break
             second = idx / fps
             try:
-                riders, _ = check_multi(frame, annotate=False)
+                riders, _ = check_multi(frame, annotate=False, profile="video")
             except Exception:
                 logger.exception("video frame %s inference failed", idx)
                 raise
