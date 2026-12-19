@@ -117,7 +117,7 @@ is credited here. Train split (1,292 crops) trains the model;
 valid+test (583 crops) are held out.
 
 ## Honest limitation
-Multi-rider detection finds about **72% of annotated heads** in
+Multi-rider detection finds about **81% of annotated heads** in
 held-out group photos — tiny, distant or heavily occluded riders can
 be missed, and crowded scenes may add extra boxes. Very blurry/tiny
 heads return a low-confidence warning by design.

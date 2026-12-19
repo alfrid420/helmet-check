@@ -30,7 +30,7 @@ dashboard with a downloadable CSV safety-audit report."
 and it catches 96.2% of no-helmet riders — that is the number that
 saves lives. If confidence is low, it honestly asks for a clearer
 photo instead of faking an answer. In group photos it finds about
-72% of annotated heads and classifies 91% of matched riders
+81% of annotated heads and classifies 93% of matched riders
 correctly — honest numbers, measured on held-out data. Next is
 number-plate reading. HelmetCheck — every rider, one answer,
 safer roads. Thank you."
