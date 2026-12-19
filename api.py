@@ -49,9 +49,11 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard limit
 MAX_IMAGE_PIXELS = 40_000_000        # decompression-bomb guard
 MAX_IMAGE_DIMENSION = 8000
 MIN_IMAGE_DIMENSION = 16
-# Below this calibrated confidence a rider is "Needs Review", never
-# counted as a violation (same band as predict.UNCERTAIN_BELOW).
+# Below these calibrated confidences a rider is "Needs Review",
+# never counted as a violation (same precision-first bars as
+# core.classify_state: Helmet 65%, No Helmet 85%).
 UNCERTAIN_BELOW = 65.0
+NO_HELMET_MIN_CONF = 85.0
 
 MODEL_FILES = {
     "mobilenetv2_features": "model/mobilenetv2_features.onnx",
@@ -185,7 +187,8 @@ def classify_state(label: str, confidence: float) -> str:
                 return state
         except Exception:
             pass  # fall through to the local rule
-    if confidence < UNCERTAIN_BELOW:
+    bar = NO_HELMET_MIN_CONF if label == "No Helmet" else UNCERTAIN_BELOW
+    if confidence < bar:
         return "Needs Review"
     return "Helmet" if label == "Helmet" else "No Helmet"
 
@@ -315,7 +318,13 @@ def _predict_riders(img: np.ndarray, mode: str) -> list:
         det = rider.get("det_score")
         out.append({
             "index": i,
-            "state": classify_state(label, confidence),
+            # check_multi's state already applies motorcycle
+            # association + thresholds; recomputing from the raw
+            # label here would resurrect pedestrian "violations".
+            "state": rider.get("state") or classify_state(
+                label, confidence),
+            "reason": rider.get("reason"),
+            "on_motorcycle": rider.get("on_motorcycle"),
             "label": label,
             "confidence": round(confidence, 1),
             "box": [x, y, w, h],  # [x, y, width, height] in pixels

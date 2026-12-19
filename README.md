@@ -10,7 +10,7 @@ green/red/yellow live on the video, no photo to take), or upload a video →
 per-rider **Helmet / No Helmet / Needs Review** verdicts with calibrated
 confidence. **Group photos work too:** every rider is found and checked
 separately, with green/red/yellow boxes and a rider count. Plus a heatmap
-showing which part of the photo the model looked at, a police dashboard,
+showing which part of the photo the model looked at, a review dashboard,
 and downloadable evidence reports (PDF/CSV/JSON).
 
 
@@ -29,13 +29,18 @@ and downloadable evidence reports (PDF/CSV/JSON).
   only — never an automatic challan.
 - **Dashboard:** source/checkpoint/state filters, compliance by
   hour, violations by day, checkpoint comparison, confidence
-  distribution. Safety score is experimental; formula shown in UI.
+  distribution. Safety score is experimental (see formula below).
 - **Hardening:** 10 MB photo / 100 MB video limits, corrupted-file
   handling, model-file validation, structured logging, privacy
   blur toggle (faces; experimental plate-region heuristic).
-- **Tests + CI:** `pytest -q` (see `tests/`), GitHub Actions in
-  `.github/workflows/tests.yml`. Performance: `PERFORMANCE.md`
-  (regenerate with `python benchmark.py`).
+- **Tests + CI:** `pytest -q tests` (suite in `tests/`), GitHub
+  Actions in `.github/workflows/tests.yml`. The legacy script-style
+  `test_live_camera.py` in the repo root is excluded from CI (it
+  writes a screenshot) — run it manually with
+  `python test_live_camera.py`; CI only syntax-checks it and
+  `benchmark.py`. Performance: `PERFORMANCE.md` (regenerate with
+  `python benchmark.py`; not run in CI, timings are
+  machine-dependent and it rewrites that file).
 - **Optional API — ⚠️ NO AUTHENTICATION, LOCAL/DEMO ONLY:**
   `pip install -r requirements-api.txt` then
   `uvicorn api:app --host 127.0.0.1 --port 8000` (`/health`,
@@ -49,16 +54,18 @@ and downloadable evidence reports (PDF/CSV/JSON).
 **Winning-impact features (v6):**
 - 🧾 **Violation evidence report (PDF)** — every flagged no-helmet
   rider is captured with timestamp, checkpoint/location, confidence
-  and the annotated photo; one click downloads a police-ready PDF
+  and the annotated photo; one click downloads a review-ready PDF
   (summary page + one evidence page per violation, with a
   human-verification disclaimer — AI evidence, not auto-challan).
-- 🛡️ **Safety score** — one 0–100 checkpoint score with grade
-  (A+ to E): compliance % minus 2 points per flagged violation.
+- 🛡️ **Safety score (experimental)** — one 0–100 checkpoint score
+  with grade (A+ to E): compliance % over decided riders
+  (Helmet + No Helmet; Needs Review excluded) minus 2 points per
+  flagged violation, penalty capped at 20, floor 0.
 - 🌙 **Night / low-light enhancement** — CLAHE + gamma lift toggle;
   dark photos are auto-detected (brightness check) and suggested.
   Before/after shown side by side, detection runs on the enhanced
   image.
-- 📊 **Traffic-police dashboard** — compliance, violations, safety
+- 📊 **Review dashboard** — compliance, violations, safety
   score, checks by source, evidence count, CSV + evidence PDF +
   📲 shareable PNG report card for WhatsApp/LinkedIn.
 
@@ -66,7 +73,7 @@ and downloadable evidence reports (PDF/CSV/JSON).
 
 ![HelmetCheck multi-rider](screenshots_multi.png)
 
-![HelmetCheck police dashboard](screenshots_police_dashboard.png)
+![HelmetCheck review dashboard](screenshots_police_dashboard.png)
 
 ![HelmetCheck night mode](screenshots_night_mode.png)
 
@@ -94,7 +101,7 @@ Premium dark UI, fully responsive — desktop and mobile:
 | AUC | — | **0.988** |
 | Held-out test crops | 583 | 583 (504 helmet, 79 no-helmet) |
 | Confusion | TP 457 · TN 73 · FP 6 · FN 47 | TP 480 · TN 76 · FP 3 · FN 24 |
-| Speed | ~1 sec/photo CPU | ~0.1 sec/photo CPU, no GPU |
+| Speed (CPU, no GPU) | ~1 sec/photo | `predict` 11–15 ms median per head crop; photo ensemble ~880 ms median per group photo; live ~3.7 detection passes/s (see `PERFORMANCE.md`) |
 
 5-fold cross-validation inside the train split: **95.7% accuracy**.
 The decision threshold and confidence calibration were chosen on
@@ -127,8 +134,10 @@ Single-rider accuracy stays **95.4%** as before.
 2. **SVM classifier** (RBF kernel, class-balanced) instead of logistic
    regression — it won cross-validation against logistic regression,
    augmentation-trained variants, and flip test-time augmentation.
-3. **Calibrated confidence + uncertainty band** — below 65% confidence
-   the app asks for a clearer photo instead of faking a sure answer.
+3. **Calibrated confidence + uncertainty band** — confidence is
+   Platt-calibrated and capped at 99.9% (a calibrated estimate, not
+   certainty); below 65% confidence the app asks for a clearer
+   photo instead of faking a sure answer.
 4. **Live camera tab (v5, realtime; hardened after phone
    testing)** — WebRTC stream (`streamlit-webrtc`), **Stable HD
    back camera by default** (`facingMode: environment`,
@@ -151,8 +160,8 @@ Single-rider accuracy stays **95.4%** as before.
    before any verdict is shown, so objects are not misread as
    riders. Inference runs in a background thread on the
    freshest frame (frame skipping, adaptive input size) while
-   the video plays smoothly — measured ~4 detection passes/sec
-   in the simulated-stream test (was ~1). A snapshot check is
+   the video plays smoothly — measured ~3.7 detection passes/s
+   (live profile, `PERFORMANCE.md`; was ~1). A snapshot check is
    kept as backup for networks that block WebRTC (some need a
    TURN relay — set `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`
    in Streamlit secrets and it is used automatically).
@@ -160,8 +169,9 @@ Single-rider accuracy stays **95.4%** as before.
    sampled frame, tracked with persistent IDs, and collapsed into
    deduped timestamped violation events, with annotated MP4
    playback/download.
-6. **Police dashboard + evidence report (v6)** — session compliance,
-   safety score (0–100, graded), timestamped violation evidence PDF
+6. **Review dashboard + evidence report (v6)** — session compliance,
+   experimental safety score (0–100, graded; compliance % over
+   decided riders − 2/violation, penalty capped at 20, floor 0), timestamped violation evidence PDF
    with annotated photos, CSV audit, shareable PNG report card.
 7. **Night-mode enhancement (v6)** — CLAHE + gamma for low-light
    photos, auto-suggested when brightness is low.
@@ -187,7 +197,7 @@ streamlit run app.py
 ```
 Tabs: 📸 Photo check (batch + samples) · 🎥 Live camera
 (realtime WebRTC, back camera default) · 🎬 Video check ·
-📊 Police dashboard + evidence PDF/CSV/JSON exports.
+📊 Review dashboard + evidence PDF/CSV/JSON exports.
 
 Live-camera test (simulated stream, no webcam needed):
 ```bash
@@ -245,7 +255,9 @@ make_features_model.py    Expose pooled features in the ONNX model
 prepare_data.py           COCO boxes -> helmet / no_helmet head crops
 train.py                  CV + SVM training, held-out metrics
 benchmark.py              Measured performance report (PERFORMANCE.md)
-tests/                    pytest suite (48 tests) + .github/workflows CI
+tests/                    pytest suite (run: pytest -q tests)
+.github/workflows/        CI (tests.yml; legacy test_live_camera.py
+                          excluded, benchmark.py syntax-checked only)
 model/                    mobilenetv2_features.onnx, head.npz, metrics.json,
                           yolo11n.onnx, yolo11s_fp16.onnx,
                           face_detection_yunet_2023mar.onnx

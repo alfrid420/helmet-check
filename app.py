@@ -34,7 +34,8 @@ from evidence import (brightness, enhance_low_light, is_low_light,
 from video_analysis import analyse_video
 from heatmap import occlusion_heatmap
 from multi_rider import check_multi, summarise
-from predict import UNCERTAIN_BELOW, predict, predict_state
+from predict import (NO_HELMET_MIN_CONF, UNCERTAIN_BELOW, predict,
+                     predict_state)
 
 try:
     from streamlit_webrtc import RTCConfiguration, WebRtcMode, webrtc_streamer
@@ -388,7 +389,9 @@ def section(eyebrow, title, sub=""):
 
 
 def verdict_html(label, conf, secs, note):
-    if conf < UNCERTAIN_BELOW or label == "Needs Review":
+    # Precision-first bars: No Helmet needs 85%, Helmet 65%.
+    bar = NO_HELMET_MIN_CONF if label == "No Helmet" else UNCERTAIN_BELOW
+    if conf < bar or label == "Needs Review":
         css, icon, shown = "unsure", "⚠️", "Needs Review"
     elif label == "Helmet":
         css, icon, shown = "safe", "✅", "Helmet"
@@ -748,8 +751,8 @@ with tab_video:
                 os.unlink(tmp_path)
 
 with tab_dash:
-    section("Traffic police · Safety audit",
-            "Police dashboard — this session",
+    section("Review · Safety audit",
+            "Review dashboard — this session",
             "Every check counted live. Needs Review is separate — "
             "never a violation. Safety score (experimental): "
             "compliance % over decided riders minus 2 points per "

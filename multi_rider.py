@@ -17,6 +17,17 @@ each crop is classified by the existing 95.4% MobileNetV2+SVM model
 (predict.py). If no rider is found, the caller falls back to the
 single-rider whole-photo verdict.
 
+Motorcycle association (precision-first): the same YOLO forwards
+also read COCO class 3 (motorcycle; bicycle class 1 is deliberately
+excluded -- a cyclist/pedestrian must never become a helmet
+violation). A person/head is violation-eligible only if it overlaps
+an expanded motorcycle box (expanded mainly upward, where the
+rider sits). Unassociated people stay in the result as
+"Needs Review" with reason="not_on_motorcycle" -- never a
+violation, and never silently dropped. Close-up mode (predict.py,
+user-declared single head crop) does not go through here and is
+unchanged apart from the shared state thresholds in core.py.
+
 Model sources (documented for judges):
 - model/yolo11n.onnx / model/yolo11s_fp16.onnx -- Ultralytics YOLO11
   ONNX exports, https://github.com/ultralytics/assets (AGPL-3.0);
@@ -31,7 +42,8 @@ import threading
 import cv2
 import numpy as np
 
-from core import STATE_COLOURS_BGR, classify_state, logger
+from core import (NO_HELMET_MIN_CONF, STATE_COLOURS_BGR,
+                  classify_state, logger)
 from predict import predict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +54,32 @@ YUNET_ONNX = os.path.join(BASE, "model", "face_detection_yunet_2023mar.onnx")
 PERSON_CONF = 0.20
 FACE_CONF = 0.45
 MAX_RIDERS = 20
+
+# COCO classes read from the YOLO forwards.
+PERSON_CLASS = 0
+MOTORCYCLE_CLASS = 3  # bicycle (1) excluded on purpose, see above
+# Detection floor for motorcycle boxes; association itself is
+# two-tier (see associate_motorcycle): a strong motorcycle needs
+# only a little overlap, a weak one must geometrically contain
+# almost the whole rider. Close-up riders often have only a weak
+# (0.05-0.20) motorcycle detection -- the tier recovers those
+# without letting a faint spurious box claim a pedestrian.
+MOTORCYCLE_CONF = 0.05
+MOTO_STRONG_CONF = 0.20
+MOTO_WEAK_MIN_OVERLAP = 0.80
+# Association geometry: expand the motorcycle box by these
+# fractions of its own width/height before testing overlap with
+# the person box (or head box for face-only candidates). Riders
+# sit above the bike box, hence the large upward expansion.
+# Fractions tuned on the valid split of eval_multi.py for
+# association recall, then verified on test (EVALUATION.md).
+MOTO_EXPAND_X = 0.35
+MOTO_EXPAND_UP = 0.85
+MOTO_EXPAND_DOWN = 0.15
+# Minimum fraction of the person/head box covered by the expanded
+# motorcycle box to count as "on" that motorcycle.
+MOTO_MIN_OVERLAP = 0.05
+NOT_ON_MOTORCYCLE = "not_on_motorcycle"
 
 # Live camera is a different trade-off from a still photo. A photo
 # check can afford the slow ensemble + low thresholds (recall first,
@@ -56,7 +94,11 @@ LIVE_PERSON_ALONE_CONF = 0.48  # person alone, no face needed
 LIVE_FACE_CONF = 0.75         # candidate floor for faces
 LIVE_FACE_ALONE_CONF = 0.82   # face alone, no person needed
 LIVE_MAX_RIDERS = 8
-LIVE_CLASSIFY_MIN_CONF = 68.0  # below this a live vote is "Unsure"
+LIVE_MOTORCYCLE_CONF = MOTORCYCLE_CONF  # floor; tiers below
+LIVE_MOTO_STRONG_CONF = 0.25
+LIVE_CLASSIFY_MIN_CONF = 68.0  # Helmet-side live vote floor; the
+# No Helmet side uses core.NO_HELMET_MIN_CONF (85) and an
+# unassociated person always votes "Unsure" (see check_multi).
 
 _yolo = None
 _yolo_s = None
@@ -105,8 +147,13 @@ def _iou(a, b):
     return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9)
 
 
-def person_boxes(img_bgr, net=None, size=960, conf=PERSON_CONF):
-    """YOLO person boxes [(x, y, w, h, score)], letterboxed input."""
+def _yolo_class_boxes(img_bgr, net, size, class_confs):
+    """One YOLO forward -> {class_id: [(x, y, w, h, score)]}.
+
+    class_confs maps COCO class id -> confidence floor. Reading
+    person (0) and motorcycle (3) from the same forward keeps the
+    association check free: no extra detector pass.
+    """
     h, w = img_bgr.shape[:2]
     scale = min(size / w, size / h)
     nw, nh = int(w * scale), int(h * scale)
@@ -116,22 +163,85 @@ def person_boxes(img_bgr, net=None, size=960, conf=PERSON_CONF):
     net = net or _get_yolo()
     net.setInput(cv2.dnn.blobFromImage(canvas, 1 / 255, (size, size),
                                        swapRB=True, crop=False))
-    out = net.forward()[0].T  # 8400 x 84, class 0 = person
-    boxes, scores = [], []
+    out = net.forward()[0].T  # 8400 x 84; cols 4.. = COCO classes
+    found = {cls: ([], []) for cls in class_confs}
     for row in out:
-        score = float(row[4])
-        if score < conf:
+        for cls, conf in class_confs.items():
+            score = float(row[4 + cls])
+            if score < conf:
+                continue
+            cx, cy, bw, bh = row[:4]
+            boxes, scores = found[cls]
+            boxes.append([(cx - bw / 2 - left) / scale,
+                          (cy - bh / 2 - top) / scale,
+                          bw / scale, bh / scale])
+            scores.append(score)
+    result = {}
+    for cls, (boxes, scores) in found.items():
+        if not boxes:
+            result[cls] = []
             continue
-        cx, cy, bw, bh = row[:4]
-        boxes.append([(cx - bw / 2 - left) / scale,
-                      (cy - bh / 2 - top) / scale,
-                      bw / scale, bh / scale])
-        scores.append(score)
-    if not boxes:
-        return []
-    keep = cv2.dnn.NMSBoxes(boxes, scores, conf, 0.45)
-    return [(*boxes[i], scores[i])
-            for i in (keep.flatten() if len(keep) else [])]
+        keep = cv2.dnn.NMSBoxes(boxes, scores, class_confs[cls], 0.45)
+        result[cls] = [(*boxes[i], scores[i])
+                       for i in (keep.flatten() if len(keep) else [])]
+    return result
+
+
+def person_boxes(img_bgr, net=None, size=960, conf=PERSON_CONF):
+    """YOLO person boxes [(x, y, w, h, score)], letterboxed input."""
+    return _yolo_class_boxes(img_bgr, net, size,
+                             {PERSON_CLASS: conf})[PERSON_CLASS]
+
+
+def motorcycle_boxes(img_bgr, net=None, size=960,
+                     conf=MOTORCYCLE_CONF):
+    """YOLO motorcycle boxes [(x, y, w, h, score)] (COCO class 3)."""
+    return _yolo_class_boxes(img_bgr, net, size,
+                             {MOTORCYCLE_CLASS: conf})[MOTORCYCLE_CLASS]
+
+
+def expand_motorcycle(box):
+    """Motorcycle box expanded to where its rider(s) sit."""
+    x, y, w, h = box[:4]
+    return [x - MOTO_EXPAND_X * w, y - MOTO_EXPAND_UP * h,
+            w * (1 + 2 * MOTO_EXPAND_X),
+            h * (1 + MOTO_EXPAND_UP + MOTO_EXPAND_DOWN)]
+
+
+def _overlap_fraction(box, other):
+    """Fraction of `box`'s area covered by `other`."""
+    x1, y1 = max(box[0], other[0]), max(box[1], other[1])
+    x2 = min(box[0] + box[2], other[0] + other[2])
+    y2 = min(box[1] + box[3], other[1] + other[3])
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    return inter / max(box[2] * box[3], 1e-9)
+
+
+def associate_motorcycle(box, motorcycles,
+                        strong_conf=MOTO_STRONG_CONF):
+    """(on_motorcycle, best_overlap, motorcycle_box|None).
+
+    `box` is the person box when available, else the head box.
+    Association is not exclusive: two riders on one motorcycle
+    both associate with it. Two tiers: a motorcycle at/above
+    `strong_conf` associates with >= MOTO_MIN_OVERLAP of the box
+    covered; a weaker motorcycle (down to MOTORCYCLE_CONF) only
+    associates when >= MOTO_WEAK_MIN_OVERLAP of the box lies
+    inside its expanded box.
+    """
+    best_overlap, best_box, max_overlap = 0.0, None, 0.0
+    for moto in motorcycles or []:
+        overlap = _overlap_fraction(box, expand_motorcycle(moto))
+        max_overlap = max(max_overlap, overlap)
+        score = moto[4] if len(moto) > 4 else 1.0
+        qualifies = overlap >= (
+            MOTO_MIN_OVERLAP if score >= strong_conf
+            else MOTO_WEAK_MIN_OVERLAP)
+        if qualifies and overlap > best_overlap:
+            best_overlap, best_box = overlap, moto
+    if best_box is not None:
+        return True, best_overlap, best_box
+    return False, max_overlap, None
 
 
 def face_boxes(img_bgr, conf=FACE_CONF):
@@ -210,7 +320,8 @@ def detect_riders(img_bgr, live=False, live_size=640):
 def _detect_riders(img_bgr, live=False, live_size=640):
     """All rider head boxes, merged + de-duplicated, left to right.
 
-    Returns [{box:[x,y,w,h], source:'person'|'face', det_score:float}]
+    Returns [{box:[x,y,w,h], source:'person'|'face', det_score:float,
+    person_box, on_motorcycle:bool, motorcycle_box, moto_overlap}]
     Person-derived boxes win duplicates (they cover helmeted riders).
 
     live=True: strict + fast profile for the camera stream --
@@ -224,8 +335,11 @@ def _detect_riders(img_bgr, live=False, live_size=640):
     if live:
         faces = [f for f in face_boxes(img_bgr, LIVE_FACE_CONF)
                  if _plausible_face(f, w, h)]
-        persons = person_boxes(img_bgr, _get_yolo(), live_size,
-                               conf=LIVE_PERSON_CONF)
+        found = _yolo_class_boxes(
+            img_bgr, _get_yolo(), live_size,
+            {PERSON_CLASS: LIVE_PERSON_CONF,
+             MOTORCYCLE_CLASS: LIVE_MOTORCYCLE_CONF})
+        persons, motorcycles = found[PERSON_CLASS], found[MOTORCYCLE_CLASS]
         for box in persons:
             if not _plausible_person(box, w, h):
                 continue
@@ -241,6 +355,7 @@ def _detect_riders(img_bgr, live=False, live_size=640):
                        if face_box else None)
                 candidates.append({
                     "box": head, "alt_box": alt, "source": "person",
+                    "person_box": list(box[:4]),
                     "det_score": box[4], "face_score": face_score,
                     "corroborated": bool(face_score)})
         for box in faces:
@@ -259,12 +374,23 @@ def _detect_riders(img_bgr, live=False, live_size=640):
                                        c["det_score"]), reverse=True)
     else:
         # Ensemble: nano at 960px + small at 640px, merged below.
-        ensemble = (person_boxes(img_bgr, _get_yolo(), 960)
-                    + person_boxes(img_bgr, _get_yolo_s(), 640))
+        # Motorcycles come from the same two forwards.
+        found_n = _yolo_class_boxes(
+            img_bgr, _get_yolo(), 960,
+            {PERSON_CLASS: PERSON_CONF,
+             MOTORCYCLE_CLASS: MOTORCYCLE_CONF})
+        found_s = _yolo_class_boxes(
+            img_bgr, _get_yolo_s(), 640,
+            {PERSON_CLASS: PERSON_CONF,
+             MOTORCYCLE_CLASS: MOTORCYCLE_CONF})
+        ensemble = found_n[PERSON_CLASS] + found_s[PERSON_CLASS]
+        motorcycles = (found_n[MOTORCYCLE_CLASS]
+                       + found_s[MOTORCYCLE_CLASS])
         for box in ensemble:
             head = _clip(head_from_person(box), w, h)
             if head:
                 candidates.append({"box": head, "source": "person",
+                                   "person_box": list(box[:4]),
                                    "det_score": box[4]})
         for box in face_boxes(img_bgr):
             head = _clip(head_from_face(box), w, h)
@@ -283,20 +409,59 @@ def _detect_riders(img_bgr, live=False, live_size=640):
             inter = max(0, x2 - x1) * max(0, y2 - y1)
             containment = inter / min(a[2] * a[3], b[2] * b[3])
             return _iou(a, b) > 0.5 or containment > 0.55
-        if all(not duplicate(r) for r in riders):
+        dup = next((r for r in riders if duplicate(r)), None)
+        if dup is None:
             riders.append(cand)
+        elif not dup.get("person_box") and cand.get("person_box"):
+            # Kept box was face-derived; borrow the duplicate's
+            # person box so association tests the whole rider.
+            dup["person_box"] = cand["person_box"]
     riders.sort(key=lambda r: r["box"][0])
-    return riders[:LIVE_MAX_RIDERS if live else MAX_RIDERS]
+    riders = riders[:LIVE_MAX_RIDERS if live else MAX_RIDERS]
+    for rider in riders:
+        # Person box when we have one (torso overlaps the bike),
+        # else the head box against the upward-expanded bike box.
+        probe = rider.get("person_box") or rider["box"]
+        on_moto, overlap, moto_box = associate_motorcycle(
+            probe, motorcycles,
+            strong_conf=(LIVE_MOTO_STRONG_CONF if live
+                         else MOTO_STRONG_CONF))
+        rider.update(on_motorcycle=on_moto, moto_overlap=overlap,
+                     motorcycle_box=(list(moto_box[:4])
+                                     if moto_box else None),
+                     motorcycle_score=(moto_box[4]
+                                       if moto_box else None))
+    return riders
+
+
+def _rider_state(rider, label, conf):
+    """(state, reason) for one classified rider.
+
+    Not on a motorcycle -> Needs Review/not_on_motorcycle, whatever
+    the classifier said: a pedestrian/cyclist is never a violation
+    (and never a confirmed "Helmet" rider either). Otherwise the
+    precision-first core thresholds decide (Helmet 65 / No
+    Helmet 85); below the bar is Needs Review/low_confidence.
+    """
+    if not rider.get("on_motorcycle"):
+        return "Needs Review", NOT_ON_MOTORCYCLE
+    state = classify_state(label, conf)
+    return state, (None if state != "Needs Review"
+                   else "low_confidence")
 
 
 def check_multi(img_bgr, live=False, live_size=640, annotate=True):
     """Classify every detected rider.
 
     Returns (riders, annotated_bgr). Each rider dict gains label,
-    confidence. Annotated image has green/red boxes + labels drawn.
-    Empty riders list means: fall back to single-rider verdict.
+    confidence, state, reason, on_motorcycle. Annotated image has
+    green/red/yellow boxes + labels drawn. Empty riders list
+    means: no rider found (caller shows Needs Review, or close-up
+    mode for a user-declared head crop).
     live=True uses the strict/fast live profile; annotate=False
     skips drawing entirely (live overlay draws on the stream).
+    Photo, live and video all route through here, so association
+    and thresholds apply identically in every mode.
     """
     riders = detect_riders(img_bgr, live=live, live_size=live_size)
     if not annotate:
@@ -311,9 +476,15 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
                 if alt_conf > conf:
                     label, conf = alt_label, alt_conf
                     rider["box"] = alt
+            state, reason = _rider_state(rider, label, conf)
+            # Live vote floor: Helmet 68, No Helmet 85, and an
+            # unassociated person can never confirm any verdict.
+            floor = (NO_HELMET_MIN_CONF if label == "No Helmet"
+                     else LIVE_CLASSIFY_MIN_CONF)
             rider.update(label=label, confidence=conf, index=i,
-                         state=classify_state(label, conf),
-                         unsure=conf < LIVE_CLASSIFY_MIN_CONF)
+                         state=state, reason=reason,
+                         unsure=(not rider.get("on_motorcycle")
+                                 or conf < floor))
         return riders, img_bgr
     annotated = img_bgr.copy()
     # Scale label text to image size so it stays readable.
@@ -323,8 +494,9 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
         x, y, w, h = rider["box"]
         crop = img_bgr[y:y + h, x:x + w]
         label, conf = predict(crop)
-        state = classify_state(label, conf)
-        rider.update(label=label, confidence=conf, index=i, state=state)
+        state, reason = _rider_state(rider, label, conf)
+        rider.update(label=label, confidence=conf, index=i,
+                     state=state, reason=reason)
         colour = STATE_COLOURS_BGR[state]
         cv2.rectangle(annotated, (x, y), (x + w, y + h), colour, thickness)
         text = f"#{i} {state} {conf:.0f}%"
@@ -342,11 +514,15 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
 def summarise(riders):
     """(total, helmet, no_helmet, needs_review).
 
-    Uncertain riders are Needs Review -- never counted as violations.
+    Uncertain or unassociated riders are Needs Review -- never
+    counted as violations.
     """
     def state(r):
-        return r.get("state") or classify_state(
-            r.get("label"), r.get("confidence", 0))
+        if r.get("state"):
+            return r["state"]
+        if r.get("on_motorcycle") is False:
+            return "Needs Review"
+        return classify_state(r.get("label"), r.get("confidence", 0))
     helmet = sum(state(r) == "Helmet" for r in riders)
     danger = sum(state(r) == "No Helmet" for r in riders)
     review = len(riders) - helmet - danger

@@ -1,0 +1,102 @@
+{
+  "rule": "smallest round-5 No Helmet confidence bar with >=99% no-helmet precision on train 5-fold OOF probabilities; test split reported only",
+  "helmet_bar_percent": 65.0,
+  "no_helmet_bar_percent": 85.0,
+  "prob_threshold_label": 0.536348283290863,
+  "train_oof": {
+    "n": 1292,
+    "helmet": 666,
+    "no_helmet": 626,
+    "no_helmet_prevalence": 0.4845,
+    "ap_no_helmet": 0.985,
+    "at_65": {
+      "bar_percent": 65.0,
+      "tp": 577,
+      "fp": 21,
+      "fn": 49,
+      "tn": 645,
+      "precision": 0.9649,
+      "recall": 0.9217,
+      "f1": 0.9428,
+      "helmet_fpr": 0.0315
+    },
+    "at_chosen": {
+      "bar_percent": 85.0,
+      "tp": 547,
+      "fp": 5,
+      "fn": 79,
+      "tn": 661,
+      "precision": 0.9909,
+      "recall": 0.8738,
+      "f1": 0.9287,
+      "helmet_fpr": 0.0075
+    }
+  },
+  "test_held_out": {
+    "n": 583,
+    "helmet": 504,
+    "no_helmet": 79,
+    "no_helmet_prevalence": 0.1355,
+    "ap_no_helmet": 0.9206,
+    "at_65": {
+      "bar_percent": 65.0,
+      "tp": 71,
+      "fp": 18,
+      "fn": 8,
+      "tn": 486,
+      "precision": 0.7978,
+      "recall": 0.8987,
+      "f1": 0.8452,
+      "helmet_fpr": 0.0357
+    },
+    "at_chosen": {
+      "bar_percent": 85.0,
+      "tp": 64,
+      "fp": 8,
+      "fn": 15,
+      "tn": 496,
+      "precision": 0.8889,
+      "recall": 0.8101,
+      "f1": 0.8477,
+      "helmet_fpr": 0.0159
+    }
+  },
+  "multi_rider_eval": {
+    "dataset": "data/raw valid+test, images with >=2 GT heads (86 images, 311 GT heads), eval_multi.py",
+    "detection_recall_before": 0.81,
+    "detection_recall_after": 0.81,
+    "matched": "252/311",
+    "cls_acc_matched_before": 0.933,
+    "cls_acc_matched_after": 0.933,
+    "extra_detections": 116,
+    "association_matched": "218/252 (valid 157/165, test 61/87; helmet 197/226, no-helmet 21/26)",
+    "association_extra": "94/116",
+    "no_helmet_state_matched_before": {
+      "tp": 23,
+      "fp": 12,
+      "precision": 0.657,
+      "recall_vs_matched_gt": 0.885,
+      "extra_flagged_no_helmet": 18
+    },
+    "no_helmet_state_matched_after": {
+      "tp": 16,
+      "fp": 2,
+      "precision": 0.889,
+      "recall_vs_matched_gt": 0.615,
+      "recall_vs_all_gt": 0.593,
+      "extra_flagged_no_helmet": 5
+    },
+    "states_by_gt_after": {
+      "helmet": {
+        "helmet": 174,
+        "no_helmet": 2,
+        "review": 50
+      },
+      "no_helmet": {
+        "helmet": 1,
+        "no_helmet": 16,
+        "review": 9
+      }
+    }
+  }
+}

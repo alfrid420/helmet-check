@@ -14,7 +14,15 @@ import numpy as np
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 MODEL_VERSION = "helmetcheck-v7 mobilenetv2-svm + yolo11/yunet"
-UNCERTAIN_BELOW = 65.0
+# Precision-first state thresholds (see EVALUATION.md): a false
+# "No Helmet" accuses a compliant rider, so the violation state
+# needs much stronger evidence than the "Helmet" state. The 85%
+# No-Helmet bar is the smallest round-5 threshold reaching >=99%
+# no-helmet precision on train out-of-fold CV probabilities
+# (99.09% precision / 87.4% recall there); Helmet stays at 65%.
+HELMET_MIN_CONF = 65.0
+NO_HELMET_MIN_CONF = 85.0
+UNCERTAIN_BELOW = HELMET_MIN_CONF  # legacy alias (Helmet-side band)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024      # 10 MB per photo
 MAX_VIDEO_BYTES = 100 * 1024 * 1024     # 100 MB per clip
@@ -38,11 +46,22 @@ if not logger.handlers:
     logger.setLevel(logging.INFO)
 
 
-def classify_state(label, confidence, threshold=UNCERTAIN_BELOW):
-    """Raw (label, conf%) -> Helmet / No Helmet / Needs Review."""
+def state_threshold(label):
+    """Confidence % a raw label needs to become a decided state."""
+    return NO_HELMET_MIN_CONF if label == "No Helmet" else HELMET_MIN_CONF
+
+
+def classify_state(label, confidence, threshold=None):
+    """Raw (label, conf%) -> Helmet / No Helmet / Needs Review.
+
+    Label-dependent bars: Helmet >= 65%, No Helmet >= 85%
+    (precision-first violation state). An explicit `threshold`
+    overrides both bars (legacy callers/tests only).
+    """
     if label not in ("Helmet", "No Helmet") or confidence is None:
         return "Needs Review"
-    if float(confidence) < threshold:
+    bar = state_threshold(label) if threshold is None else threshold
+    if float(confidence) < bar:
         return "Needs Review"
     return label
 
