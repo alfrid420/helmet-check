@@ -1,0 +1,11 @@
+{
+  "test_accuracy": 0.9091,
+  "test_images": 583,
+  "train_crops_with_flip": 2584,
+  "confusion": {
+    "tp": 457,
+    "tn": 73,
+    "fp": 6,
+    "fn": 47
+  }
+}
