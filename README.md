@@ -2,8 +2,12 @@
 
 **One photo. One answer: is the rider wearing a helmet?**
 
-Upload a rider photo → instant **Helmet / No Helmet** verdict with confidence,
-plus a heatmap showing which part of the photo the model looked at.
+Live demo: https://helmet-check.streamlit.app/
+
+Upload a rider photo, use your live camera, or upload a video →
+instant **Helmet / No Helmet** verdict with calibrated confidence,
+a heatmap showing which part of the photo the model looked at, an
+impact dashboard, and a downloadable session report (CSV).
 
 ![HelmetCheck verdict](screenshots_verdict.png)
 
@@ -14,23 +18,47 @@ plus a heatmap showing which part of the photo the model looked at.
   fleet/delivery-rider safety audits.
 
 ## Result (honest, held-out)
-| Metric | Value |
-|---|---|
-| Test accuracy | **90.9%** |
-| Held-out test crops | 583 (504 helmet, 79 no-helmet) |
-| No-helmet recall | 73/79 = **92.4%** |
-| Helmet recall | 457/504 = **90.7%** |
-| Confusion | TP 457 · TN 73 · FP 6 · FN 47 |
-| Speed | ~1 sec/photo on CPU, no GPU |
+| Metric | v1 | **v2** |
+|---|---|---|
+| Test accuracy | 90.9% | **95.4%** |
+| Balanced accuracy | 91.6% | **95.7%** |
+| No-helmet recall | 92.4% (73/79) | **96.2% (76/79)** |
+| Helmet recall | 90.7% (457/504) | **95.2% (480/504)** |
+| AUC | — | **0.988** |
+| Held-out test crops | 583 | 583 (504 helmet, 79 no-helmet) |
+| Confusion | TP 457 · TN 73 · FP 6 · FN 47 | TP 480 · TN 76 · FP 3 · FN 24 |
+| Speed | ~1 sec/photo CPU | ~0.1 sec/photo CPU, no GPU |
+
+5-fold cross-validation inside the train split: **95.7% accuracy**.
+The decision threshold and confidence calibration were chosen on
+cross-validation only — the held-out test set was never used for tuning.
+
+## What improved in v2
+1. **Pooled features, not logits** — v1 classified on MobileNetV2's 1000
+   ImageNet class scores. v2 uses the 1280-d pooled features from just
+   before that layer: richer visual features, far better separation.
+2. **SVM classifier** (RBF kernel, class-balanced) instead of logistic
+   regression — it won cross-validation against logistic regression,
+   augmentation-trained variants, and flip test-time augmentation.
+3. **Calibrated confidence + uncertainty band** — below 65% confidence
+   the app asks for a clearer photo instead of faking a sure answer.
+4. **Live camera tab** — check a rider straight from phone/webcam.
+5. **Video check** — upload a clip, frames are sampled and checked,
+   with a per-frame table and helmet/no-helmet split.
+6. **Impact dashboard** — session compliance %, flagged riders, and a
+   downloadable CSV safety-audit report.
+7. **Finer heatmap** — 9×9 occlusion grid, smoothed, overlay only
+   where the model actually looked.
 
 ## How it works
 1. **Crop the head** — dataset COCO bounding boxes crop each head, so the
    model learns the head region, not the background. (`prepare_data.py`)
 2. **MobileNetV2 transfer learning** — pretrained on ImageNet, frozen.
-   It turns each crop into 1000 features. (`features.py`, OpenCV DNN + ONNX,
-   no TensorFlow needed)
-3. **Train only the final layer** — logistic regression on those features,
-   with horizontal-flip augmentation (1,292 crops → 2,584). (`train.py`)
+   It turns each crop into 1280 pooled features. (`features.py`,
+   OpenCV DNN + ONNX, no TensorFlow needed)
+3. **SVM on those features** — threshold + Platt calibration from
+   5-fold CV, exported to plain NumPy arrays so the app needs no
+   scikit-learn at run time. (`train.py`, `predict.py`)
 4. **Occlusion heatmap** — cover one patch at a time and re-predict;
    bright areas changed the decision most. (`heatmap.py`)
 
@@ -39,37 +67,44 @@ plus a heatmap showing which part of the photo the model looked at.
 pip install -r requirements.txt
 streamlit run app.py
 ```
-Then upload a photo, upload many at once (batch), or tap a sample.
+Tabs: 📸 Photo check (batch + samples) · 🎥 Live camera ·
+🎬 Video check · 📊 Impact dashboard + CSV report.
 
 Retrain from scratch:
 ```bash
-python prepare_data.py   # crop heads from data/raw COCO boxes
-python train.py          # extract features, train head, print test metrics
+pip install scikit-learn onnx   # training-time only
+python make_features_model.py   # expose pooled features in the ONNX
+python prepare_data.py          # crop heads from data/raw COCO boxes
+python train.py                 # CV threshold/calibration, train SVM,
+                                # print held-out metrics
 ```
 
 ## Dataset
 Hugging Face `harijawahar/Helmet_Detection` — Roboflow export, 1,518 images,
 COCO boxes (Helmet / NOHelmet). The originally planned Kaggle dataset
 (`andrewmvd`) requires Kaggle login, so this public alternative was used and
-is credited here. Train split trains the model; valid+test are held out.
+is credited here. Train split (1,292 crops) trains the model;
+valid+test (583 crops) are held out.
 
 ## Honest limitation
-Version 1 checks **one rider / head region per photo**. It does not yet find
-every rider in a full traffic frame.
+Version 2 checks **one rider / head region per photo or video frame**.
+It does not yet find every rider in a full traffic frame, and very
+blurry/tiny heads return a low-confidence warning by design.
 
 ## Future work
-- Video detection for every rider in frame (YOLO + this classifier)
+- Detect every rider in frame (YOLO + this classifier)
 - Number-plate reading for automatic challan / gate entry
 - Night and rain augmentation, Indian traffic fine-tuning
 
 ## Project structure
 ```
-app.py            Streamlit UI (upload, batch, samples, gauge, heatmap)
-predict.py        Helmet / No Helmet + confidence for one image
-heatmap.py        Occlusion heatmap (explainability)
-features.py       Frozen MobileNetV2 feature extractor (OpenCV DNN)
-prepare_data.py   COCO boxes -> helmet / no_helmet head crops
-train.py          Train final layer, report held-out metrics
-model/            mobilenetv2-12.onnx, head.npz, metrics.json
-samples/          Demo photos + heatmaps
+app.py                    Streamlit UI (photo/camera/video/dashboard)
+predict.py                Helmet / No Helmet + calibrated confidence
+heatmap.py                Occlusion heatmap (explainability)
+features.py               Frozen MobileNetV2 pooled features (OpenCV DNN)
+make_features_model.py    Expose pooled features in the ONNX model
+prepare_data.py           COCO boxes -> helmet / no_helmet head crops
+train.py                  CV + SVM training, held-out metrics
+model/                    mobilenetv2_features.onnx, head.npz, metrics.json
+samples/                  Demo photos + heatmaps
 ```
