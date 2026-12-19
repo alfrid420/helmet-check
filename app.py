@@ -1,15 +1,16 @@
 """HelmetCheck — Road Safety Hackathon 2027. Run: streamlit run app.py
 
-Simple mobile-first UI. First view: title, one line, three big
-buttons (Photo / Live camera / Video), one-tap demo sample, and
-a More button. Everything else — report/dashboard, details,
-voice alert, options, how-it-works — lives behind More or a
-collapsed "More options" box, so a first-time tester sees one
-clear thing at a time. All features remain accessible.
+Light, clean, professional UI (Monu reference, Dec 19 2026):
+top bar with logo / How it works / Try live demo, hero "Every
+rider checked." with orange Run-demo button, Check your own
+photo, Photo/Live camera/Video segmented control, and a real
+sample-result card. Report/dashboard, details, voice alert and
+options live behind More or collapsed boxes. All features work.
 
 Model: frozen MobileNetV2 pooled features + RBF SVM,
 95.4% held-out accuracy, 96.2% no-helmet recall.
 """
+import base64
 import csv
 import hashlib
 import io
@@ -55,207 +56,228 @@ ACC = METRICS["test_accuracy"] * 100
 RECALL = METRICS["no_helmet_recall"] * 100
 
 st.set_page_config(page_title="HelmetCheck — AI Helmet Detection",
-                   page_icon="HC", layout="centered",
+                   page_icon="HC", layout="wide",
                    initial_sidebar_state="collapsed")
 
 st.markdown("""
+
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
-/* hide Streamlit chrome */
 header[data-testid="stHeader"], [data-testid="stToolbar"],
 [data-testid="stDecoration"], [data-testid="stStatusWidget"],
 #MainMenu, footer {display:none !important; visibility:hidden !important;}
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] {display:none !important;}
-
-.stApp {background:linear-gradient(180deg,#0b1220 0%,#0d1626 100%);
+.stApp {background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 55%,#fdf8f1 100%);
   font-family:'Inter',system-ui,sans-serif;}
 [data-testid="stMainBlockContainer"], .block-container {
-  max-width:720px !important; padding:1.4rem 1rem 2.5rem !important;}
-h1,h2,h3,h4 {font-family:'Inter',system-ui,sans-serif; color:#f4f8ff !important;
-  letter-spacing:-.01em;}
-p,li,label,span,div {color:#dbe7fb;}
-[data-testid="stCaptionContainer"], .stCaption {color:#94a3b8 !important;}
-::selection {background:#e8a33d; color:#141414;}
+  max-width:1240px !important; padding:.6rem 2rem 1.6rem !important;}
+h1,h2,h3,h4 {font-family:'Inter',system-ui,sans-serif; color:#0b1e3a !important;
+  letter-spacing:-.02em;}
+p,li,label,span,div {color:#334155;}
+[data-testid="stCaptionContainer"], .stCaption {color:#64748b !important;}
+::selection {background:#ff8a00; color:#fff;}
 
-/* ---- home: title + one line ---- */
-.app-title {text-align:center; font-size:clamp(2.4rem,9vw,3.4rem);
-  font-weight:800; line-height:1.05; margin:1.2rem 0 .5rem; color:#f4f8ff;}
-.app-title .accent {color:#e8a33d;}
-.app-line {text-align:center; font-size:1.02rem; line-height:1.55;
-  color:#c3d5f2; margin:0 auto 1.6rem; max-width:520px;}
-.app-line .g {color:#4ade80; font-weight:700;}
-.app-line .r {color:#f87171; font-weight:700;}
-.app-line .y {color:#facc15; font-weight:700;}
+/* top bar */
+.st-key-topbar {border-bottom:1px solid #e8edf3; padding:.55rem 0 .8rem; margin-bottom:.4rem;}
+.st-key-topbar [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; align-items:center;}
+.st-key-topbar [data-testid="stColumn"] {min-width:0 !important;}
+.logo {display:flex; align-items:center; gap:11px; font-size:1.55rem; font-weight:800;
+  color:#0b1e3a; letter-spacing:-.03em; white-space:nowrap;}
+.logo-mark {width:44px; height:44px; border-radius:12px; flex:0 0 44px;
+  background:linear-gradient(145deg,#16365f,#0b1e3a); color:#fff;
+  display:flex; align-items:center; justify-content:center; font-size:1.25rem;
+  box-shadow:0 6px 16px rgba(11,30,58,.22);}
+.logo-mark svg {width:27px; height:27px;}
 
-/* ---- view headers ---- */
-.view-title {font-size:1.7rem; font-weight:800; color:#f4f8ff; margin:.4rem 0 .2rem;}
-.view-sub {color:#94a3b8; font-size:.98rem; margin-bottom:1.1rem; line-height:1.5;}
-
-/* ---- buttons: square, clearly pressable ---- */
+/* buttons: clean rounded, clearly pressable */
 .stButton > button, .stDownloadButton > button,
 [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-primary"],
 [data-testid="stFileUploaderDropzone"] button,
 [data-testid="stCameraInput"] button {
-  width:100%; border-radius:6px !important;
-  border:2px solid #f5c26b !important; background:#e8a33d !important;
-  color:#1a1206 !important; min-height:54px !important;
-  padding:14px 18px !important; font-size:1rem !important;
-  font-weight:800 !important; cursor:pointer !important;
-  box-shadow:0 5px 0 #8a5a14, 0 10px 18px rgba(0,0,0,.45) !important;
-  transition:transform .08s ease, box-shadow .08s ease, background .15s ease !important;}
-.stButton > button p, .stDownloadButton > button p,
-[data-testid="stFileUploaderDropzone"] button *,
-[data-testid="stCameraInput"] button * {
-  color:#1a1206 !important; font-weight:800 !important;}
-.stButton > button:hover, .stDownloadButton > button:hover,
-[data-testid="stFileUploaderDropzone"] button:hover,
-[data-testid="stCameraInput"] button:hover {
-  background:#f2b04e !important; transform:translateY(-1px);
-  box-shadow:0 6px 0 #8a5a14, 0 14px 22px rgba(0,0,0,.5) !important;}
-.stButton > button:active, .stDownloadButton > button:active,
-[data-testid="stFileUploaderDropzone"] button:active,
-[data-testid="stCameraInput"] button:active {
-  transform:translateY(4px) !important;
-  box-shadow:0 1px 0 #8a5a14, inset 0 2px 6px rgba(0,0,0,.35) !important;}
-.stButton > button:focus-visible, .stDownloadButton > button:focus-visible {
-  outline:3px solid #ffffff !important; outline-offset:2px !important;}
+  width:100%; border-radius:14px !important; border:1.5px solid #d7dee8 !important;
+  background:#ffffff !important; color:#0b1e3a !important; min-height:52px !important;
+  padding:12px 18px !important; font-size:1rem !important; font-weight:700 !important;
+  cursor:pointer !important; box-shadow:0 2px 8px rgba(15,35,65,.06) !important;
+  transition:transform .1s ease, box-shadow .15s ease, background .15s ease, border-color .15s ease !important;}
+.stButton > button p, .stDownloadButton > button p {color:inherit !important; font-weight:700 !important;}
+.stButton > button:hover, .stDownloadButton > button:hover {
+  border-color:#ff8a00 !important; transform:translateY(-1px);
+  box-shadow:0 8px 20px rgba(15,35,65,.12) !important;}
+.stButton > button:active, .stDownloadButton > button:active {transform:translateY(1px) !important;}
+.stButton > button:focus-visible {outline:3px solid #ffb35c !important; outline-offset:2px !important;}
+/* orange primary actions */
+.st-key-run-demo .stButton > button, .st-key-try-demo .stButton > button {
+  background:linear-gradient(90deg,#ff8a00,#ffa02e) !important; border-color:#ff8a00 !important;
+  color:#ffffff !important; box-shadow:0 12px 26px rgba(255,138,0,.35) !important;}
+.st-key-run-demo .stButton > button p, .st-key-try-demo .stButton > button p {color:#fff !important;}
+.st-key-run-demo .stButton > button {min-height:66px !important; font-size:1.18rem !important; border-radius:16px !important;}
+.st-key-run-demo .stButton > button p {font-size:1.18rem !important;}
+.st-key-try-demo .stButton > button {min-height:48px !important; border-radius:12px !important;
+  background:#fff !important; color:#0b1e3a !important; border-color:#cfd9e6 !important;
+  box-shadow:0 2px 8px rgba(15,35,65,.06) !important;}
+.st-key-try-demo .stButton > button p {color:#0b1e3a !important;}
+.st-key-try-demo .stButton > button:hover {border-color:#ff8a00 !important;}
+.st-key-how-link .stButton > button {border-color:transparent !important; box-shadow:none !important;
+  background:transparent !important; min-height:48px !important;}
+.st-key-how-link .stButton > button:hover {color:#ff8a00 !important; transform:none;}
+/* check your own photo: quiet underlined link-button */
+.st-key-check-photo .stButton > button {border:none !important; box-shadow:none !important;
+  background:transparent !important; text-align:left; justify-content:flex-start;
+  min-height:44px !important; padding:8px 2px !important; font-size:1.05rem !important;}
+.st-key-check-photo .stButton > button p {text-decoration:underline dotted #94a3b8 2px;
+  text-underline-offset:6px; font-size:1.05rem !important;}
+.st-key-check-photo .stButton > button:hover {color:#ff8a00 !important; transform:none;}
+.st-key-check-photo .stButton > button > div {justify-content:flex-start !important; width:100%;}
+.st-key-check-photo .stButton > button p {text-align:left !important;}
+/* segmented Photo / Live camera / Video */
+.st-key-segmented {background:#fff; border:1.5px solid #e2e8f0; border-radius:16px;
+  padding:6px; box-shadow:0 4px 16px rgba(15,35,65,.05); margin-top:1.1rem;}
+.st-key-segmented [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:4px !important;}
+.st-key-segmented [data-testid="stColumn"] {flex:1 1 0 !important; min-width:0 !important;}
+.st-key-segmented .stButton > button {border-color:transparent !important; box-shadow:none !important;
+  min-height:56px !important; border-radius:12px !important; font-size:1.02rem !important;}
+.st-key-segmented .st-key-seg-photo .stButton > button {
+  background:#fff3e0 !important; border:1.5px solid #ffd9a8 !important;}
+.st-key-segmented .stButton > button:hover {background:#fff7ec !important; transform:none;}
+/* quiet back / more / samples */
+.st-key-quiet-back .stButton > button, .st-key-more-action .stButton > button,
+.st-key-quiet-sample-clear .stButton > button, .st-key-samples .stButton > button {
+  background:#fff !important; border:1.5px solid #d7dee8 !important; min-height:50px !important;}
+.st-key-more-action {margin-top:1rem;}
+.st-key-quiet-back {max-width:190px;}
 
-/* the three big home buttons */
-.st-key-main-actions .stButton > button {
-  min-height:78px !important; font-size:1.3rem !important; margin-bottom:6px;}
-.st-key-main-actions .stButton > button p {font-size:1.3rem !important;}
-/* demo: navy, still one clear tap */
-.st-key-demo-action .stButton > button {
-  background:#1d3050 !important; border-color:#7d9cc4 !important;
-  min-height:64px !important; font-size:1.1rem !important;
-  box-shadow:0 5px 0 #0a1626, 0 10px 18px rgba(0,0,0,.45) !important;
-  margin-top:10px;}
-.st-key-demo-action .stButton > button p {color:#ffffff !important;
-  font-size:1.1rem !important;}
-.st-key-demo-action .stButton > button:hover {
-  background:#274069 !important; border-color:#e8a33d !important;
-  box-shadow:0 6px 0 #0a1626, 0 14px 22px rgba(0,0,0,.5) !important;}
-.st-key-demo-action .stButton > button:active {
-  box-shadow:0 1px 0 #0a1626, inset 0 2px 6px rgba(0,0,0,.4) !important;}
-/* quiet buttons: Back / More / samples */
-.st-key-quiet-back .stButton > button,
-.st-key-more-action .stButton > button,
-.st-key-quiet-sample-clear .stButton > button,
-.st-key-samples .stButton > button {
-  background:#16263f !important; border:2px solid #4a628a !important;
-  min-height:52px !important; font-size:1rem !important; font-weight:700 !important;
-  box-shadow:0 4px 0 #0a1626 !important;}
-.st-key-quiet-back .stButton > button p,
-.st-key-more-action .stButton > button p,
-.st-key-quiet-sample-clear .stButton > button p,
-.st-key-samples .stButton > button p {color:#f1f5f9 !important; font-weight:700 !important;}
-.st-key-quiet-back .stButton > button:hover,
-.st-key-more-action .stButton > button:hover,
-.st-key-quiet-sample-clear .stButton > button:hover,
-.st-key-samples .stButton > button:hover {
-  background:#1d3050 !important; border-color:#e8a33d !important;
-  box-shadow:0 5px 0 #0a1626 !important;}
-.st-key-quiet-back .stButton > button:active,
-.st-key-more-action .stButton > button:active,
-.st-key-quiet-sample-clear .stButton > button:active,
-.st-key-samples .stButton > button:active {
-  box-shadow:0 1px 0 #0a1626, inset 0 2px 6px rgba(0,0,0,.4) !important;}
-.st-key-more-action {margin-top:14px;}
+/* hero */
+.st-key-hero {padding:1.35rem 0 .2rem;}
+.st-key-hero [data-testid="stHorizontalBlock"] {align-items:center; flex-wrap:nowrap !important;}
+.st-key-hero [data-testid="stColumn"] {flex:1 1 0 !important; min-width:0 !important;}
+.pill {display:inline-flex; align-items:center; gap:8px; background:#eafaf0;
+  border:1.5px solid #b9e8c8; color:#15803d; border-radius:999px;
+  padding:7px 16px; font-weight:600; font-size:.95rem; margin-bottom:1.05rem;}
+.pill .dot {width:9px; height:9px; border-radius:50%; background:#22c55e;}
+.hero-title {font-size:clamp(2.9rem,5vw,4.25rem); font-weight:800; line-height:1.04;
+  color:#0b1e3a; letter-spacing:-.035em; margin:0 0 1.2rem;}
+.hero-title .period {color:#ff8a00;}
+.hero-title .underline {display:block; width:min(310px,72%); height:7px; border-radius:99px;
+  background:linear-gradient(90deg,#ffb35c,#ff8a00); margin-top:10px; transform:rotate(-.6deg);}
+.hero-sub {font-size:1.22rem; line-height:1.55; color:#475569; max-width:520px; margin-bottom:1.9rem;}
+/* sample result card */
+.sample-card {background:#fff; border:1.5px solid #e6ebf2; border-radius:22px;
+  box-shadow:0 24px 55px rgba(15,35,65,.13); padding:14px 14px 16px;}
+.sample-head {display:flex; justify-content:space-between; align-items:center;
+  padding:2px 6px 12px; font-weight:700; color:#0b1e3a; font-size:.98rem;}
+.sample-head .live-dot {display:inline-block; width:10px; height:10px; border-radius:50%;
+  background:#22c55e; margin-right:9px;}
+.sample-head .time {white-space:nowrap; background:#f1f5f9; color:#475569; border-radius:999px;
+  padding:4px 12px; font-size:.88rem; font-weight:600;}
+.sample-img-wrap {position:relative;}
+.sample-img-wrap img {width:100%; display:block; border-radius:16px;}
+.riders-chip {position:absolute; left:14px; bottom:14px; background:rgba(8,20,38,.78);
+  color:#fff; border-radius:10px; padding:8px 14px; font-weight:700; font-size:.95rem;}
+.count-row {display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;}
+.count-chip {flex:1 1 0; min-width:120px; display:flex; justify-content:space-between; align-items:center;
+  border-radius:12px; padding:11px 14px; font-weight:700; font-size:.98rem; border:1.5px solid;}
+.count-chip .n {color:#64748b; font-weight:600;}
+.chip-green {background:#eafaf0; border-color:#b9e8c8; color:#15803d;}
+.chip-red {background:#fef1f1; border-color:#f5c2c2; color:#b91c1c;}
+.chip-yellow {background:#fff8e1; border-color:#f2dd9b; color:#92600a;}
+/* footer strip */
+.footer-strip {border-top:1px solid #e8edf3; margin-top:1.5rem; padding:1.25rem 0 .4rem;
+  display:flex; justify-content:center; gap:2.6rem; flex-wrap:wrap;
+  color:#475569; font-size:1.02rem;}
+.footer-strip b {color:#0b1e3a;}
+.footer-strip .sep {width:1px; background:#e2e8f0;}
 
-/* ---- inputs / expanders: square bordered boxes ---- */
-[data-testid="stFileUploaderDropzone"] {
-  background:#101b2e !important; border:2px dashed #5b7aa8 !important;
-  border-radius:6px !important; padding:22px 16px !important;}
-[data-testid="stFileUploaderDropzone"] * {color:#dbe7fb !important;}
-[data-testid="stSelectbox"] [data-baseweb="select"] > div,
-[data-testid="stTextInput"] input {
-  border-radius:6px !important; border:2px solid #4a628a !important;
-  background:#101b2e !important; min-height:52px !important;}
-[data-testid="stExpander"] details {
-  border:2px solid #334a6e !important; border-radius:6px !important;
-  background:#101b2e !important; margin-top:14px;}
-[data-testid="stExpander"] summary {
-  min-height:54px; padding:14px 16px !important; cursor:pointer !important;
-  font-weight:700 !important;}
-[data-testid="stRadio"] [role="radiogroup"] label,
-[data-testid="stCheckbox"] label {
-  background:#16263f !important; border:2px solid #4a628a !important;
-  border-radius:6px !important; padding:12px 14px !important;
-  margin:0 8px 8px 0 !important; cursor:pointer !important;
+/* inner views */
+.view-title {font-size:2rem; font-weight:800; color:#0b1e3a; margin:.9rem 0 .25rem;}
+.view-sub {color:#64748b; font-size:1.02rem; margin-bottom:1.1rem; line-height:1.55;}
+.st-key-inner {max-width:840px; margin:0 auto; width:100%;}
+[data-testid="stFileUploaderDropzone"] {background:#fff !important;
+  border:2px dashed #c3d0e2 !important; border-radius:16px !important; padding:24px 18px !important;}
+[data-testid="stFileUploaderDropzone"] * {color:#334155 !important;}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div, [data-testid="stTextInput"] input {
+  border-radius:12px !important; border:1.5px solid #d7dee8 !important;
+  background:#fff !important; min-height:52px !important; color:#0b1e3a !important;}
+[data-testid="stExpander"] details {border:1.5px solid #e2e8f0 !important;
+  border-radius:14px !important; background:#fff !important; margin-top:14px;}
+[data-testid="stExpander"] summary {min-height:54px; padding:14px 16px !important;
+  cursor:pointer !important; font-weight:700 !important; color:#0b1e3a !important;}
+[data-testid="stRadio"] [role="radiogroup"] label, [data-testid="stCheckbox"] label {
+  background:#fff !important; border:1.5px solid #d7dee8 !important; border-radius:12px !important;
+  padding:12px 14px !important; margin:0 8px 8px 0 !important; cursor:pointer !important;
   min-height:50px; align-items:center;}
 [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked),
-[data-testid="stCheckbox"] label:has(input:checked) {
-  border-color:#e8a33d !important; background:#2a2113 !important;}
-[data-testid="stAlert"] {border-radius:8px !important;
-  border:1px solid #334a6e !important; background:#101b2e !important;}
-[data-testid="stAlert"] * {color:#e8f1ff !important;}
-[data-testid="stDataFrame"] {border-radius:8px; overflow:hidden;
-  border:1px solid #22314d;}
-[data-testid="stImage"] img {border-radius:8px; border:1px solid #22314d;}
-[data-testid="stImageCaption"] {color:#8fa6c8 !important; text-align:center;}
-[data-testid="stCameraInput"] video, [data-testid="stCameraInput"] img {
-  border-radius:8px;}
+[data-testid="stCheckbox"] label:has(input:checked) {border-color:#ff8a00 !important; background:#fff7ec !important;}
+[data-testid="stAlert"] {border-radius:14px !important; border:1px solid #f2dd9b !important; background:#fffaf0 !important;}
+[data-testid="stAlert"] * {color:#7c5a10 !important;}
+[data-testid="stDataFrame"] {border-radius:12px; overflow:hidden; border:1px solid #e2e8f0;}
+[data-testid="stImage"] img {border-radius:16px; border:1px solid #e2e8f0;}
+[data-testid="stImageCaption"] {color:#64748b !important; text-align:center;}
+[data-testid="stCameraInput"] video, [data-testid="stCameraInput"] img {border-radius:16px;}
 
-/* ---- verdict ---- */
-.verdict {border-radius:10px; padding:22px 20px 18px; text-align:center;
-  margin:14px 0;}
+/* verdict: light pastel */
+.verdict {border-radius:18px; padding:22px 20px 18px; text-align:center; margin:14px 0;
+  border:1.5px solid;}
 .verdict .v-icon {width:48px; height:48px; margin:0 auto 8px; border-radius:50%;
-  display:flex; align-items:center; justify-content:center; font-size:1.4rem;
-  font-weight:800; background:rgba(255,255,255,.16);
-  border:2px solid rgba(255,255,255,.4);}
-.verdict .v-label {font-size:1.55rem; font-weight:800; line-height:1.2;}
-.verdict .v-note {font-size:.96rem; opacity:.92; margin-top:5px; line-height:1.5;}
-.verdict .v-meta {display:flex; justify-content:center; gap:10px;
-  flex-wrap:wrap; margin-top:14px;}
-.v-chip {background:rgba(0,0,0,.26); border:1px solid rgba(255,255,255,.3);
-  border-radius:6px; padding:6px 14px; font-size:.88rem; font-weight:700;}
-.conf-track {height:10px; border-radius:6px; background:rgba(255,255,255,.14);
-  overflow:hidden; margin-top:16px; border:1px solid rgba(255,255,255,.12);}
-.conf-fill {height:100%;}
-.safe {background:linear-gradient(135deg,#0c6b3f,#083c24); color:#e2ffef;
-  border:1px solid rgba(74,222,128,.55);}
-.safe .conf-fill {background:#4ade80;}
-.danger {background:linear-gradient(135deg,#a31621,#5c0b12); color:#ffe9ea;
-  border:1px solid rgba(248,113,113,.6);}
-.danger .conf-fill {background:#f87171;}
-.unsure {background:linear-gradient(135deg,#8a6108,#4d3a02); color:#fff6d8;
-  border:1px solid rgba(250,204,21,.55);}
-.unsure .conf-fill {background:#facc15;}
+  display:flex; align-items:center; justify-content:center; font-size:1.4rem; font-weight:800;
+  background:rgba(255,255,255,.75);}
+.verdict .v-label {font-size:1.5rem; font-weight:800; line-height:1.25; color:#0b1e3a;}
+.verdict .v-note {font-size:.98rem; margin-top:5px; line-height:1.55; color:#475569;}
+.verdict .v-meta {display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:14px;}
+.v-chip {background:#fff; border:1px solid #e2e8f0; border-radius:999px;
+  padding:6px 15px; font-size:.9rem; font-weight:700; color:#334155;}
+.conf-track {height:10px; border-radius:99px; background:rgba(15,35,65,.09);
+  overflow:hidden; margin-top:16px;}
+.conf-fill {height:100%; border-radius:99px;}
+.safe {background:#eafaf0; border-color:#b9e8c8;} .safe .conf-fill {background:#22c55e;}
+.safe .v-icon {color:#15803d;}
+.danger {background:#fef1f1; border-color:#f5c2c2;} .danger .conf-fill {background:#ef4444;}
+.danger .v-icon {color:#b91c1c;}
+.unsure {background:#fff8e1; border-color:#f2dd9b;} .unsure .conf-fill {background:#f5b301;}
+.unsure .v-icon {color:#92600a;}
 
-/* ---- cards / steps (More view only) ---- */
+/* cards / steps */
 .stats {display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin:12px 0;}
-.card {background:#101b2e; border:1px solid #22314d; border-radius:10px;
-  padding:18px 14px; text-align:center;}
-.card .icon {font-size:.72rem; font-weight:700; letter-spacing:.14em;
-  color:#94a3b8; margin-bottom:8px;}
-.card .big {font-size:2rem; font-weight:800; line-height:1; color:#f1f5f9;}
-.card .small {font-size:.88rem; color:#a9bedd; margin-top:8px; line-height:1.45;}
-.step {background:#101b2e; border:1px solid #22314d; border-radius:10px;
-  padding:18px; margin-bottom:12px;}
-.step .num {width:32px; height:32px; border-radius:6px; display:flex;
-  align-items:center; justify-content:center; font-weight:800; color:#1a1206;
-  background:#e8a33d; margin-bottom:12px;}
+.card {background:#fff; border:1.5px solid #e6ebf2; border-radius:16px;
+  padding:18px 14px; text-align:center; box-shadow:0 4px 14px rgba(15,35,65,.04);}
+.card .icon {font-size:.72rem; font-weight:700; letter-spacing:.14em; color:#94a3b8; margin-bottom:8px;}
+.card .big {font-size:2rem; font-weight:800; line-height:1; color:#0b1e3a;}
+.card .small {font-size:.9rem; color:#64748b; margin-top:8px; line-height:1.45;}
+.step {background:#fff; border:1.5px solid #e6ebf2; border-radius:16px; padding:18px; margin-bottom:12px;}
+.step .num {width:32px; height:32px; border-radius:10px; display:flex; align-items:center;
+  justify-content:center; font-weight:800; color:#fff; background:#ff8a00; margin-bottom:12px;}
 .step h4 {margin:0 0 6px; font-size:1.02rem;}
-.step p {margin:0; font-size:.92rem; line-height:1.6; color:#a9bedd;}
-.footer {margin-top:28px; text-align:center; color:#8fa6c8;
-  font-size:.88rem; line-height:1.7;}
-.footer b {color:#e8f1ff;}
-hr {border-color:#22314d !important;}
+.step p {margin:0; font-size:.94rem; line-height:1.6; color:#64748b;}
+.footer {margin-top:28px; text-align:center; color:#94a3b8; font-size:.9rem; line-height:1.7;}
+.footer b {color:#0b1e3a;}
+hr {border-color:#e8edf3 !important;}
 
-@media (max-width: 560px) {
-  [data-testid="stMainBlockContainer"], .block-container {
-    padding:1rem .9rem 2rem !important;}
-  .app-title {margin-top:.6rem;}
-  .st-key-main-actions .stButton > button {min-height:74px !important;}
-  .verdict .v-label {font-size:1.35rem;}
+@media (max-width: 860px) {
+  [data-testid="stMainBlockContainer"], .block-container {padding:.4rem 1rem 1.4rem !important;}
+  .st-key-hero {padding:1.3rem 0 .4rem;}
+  .st-key-hero [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:1.8rem !important;}
+  .st-key-hero [data-testid="stColumn"] {width:100% !important; flex:1 1 auto !important;}
+  .hero-title {font-size:2.75rem;}
+  .hero-sub {font-size:1.08rem;}
+  .logo {font-size:1.25rem;} .logo-mark {width:38px; height:38px; flex-basis:38px;}
+  .st-key-how-link {display:none;}
+  .st-key-topbar [data-testid="stColumn"]:nth-child(2),
+  .st-key-topbar [data-testid="stColumn"]:nth-child(3) {display:none !important;}
+  .st-key-topbar [data-testid="stColumn"]:nth-child(4) {
+    flex:0 0 148px !important; margin-left:auto;}
+  .st-key-topbar .stButton > button p {white-space:nowrap !important;}
+  .st-key-segmented .stButton > button {padding:10px 4px !important; font-size:.92rem !important;}
+  .st-key-segmented [data-testid="stHorizontalBlock"],
+  .st-key-topbar [data-testid="stHorizontalBlock"] {flex-direction:row !important;}
+  .sample-head {font-size:.88rem;}
+  .footer-strip {gap:1rem; font-size:.95rem; text-align:center;}
+  .footer-strip .sep {display:none;}
+  .verdict .v-label {font-size:1.3rem;}
   [data-testid="stRadio"] [role="radiogroup"] label,
   [data-testid="stCheckbox"] label {width:100%; margin-right:0 !important;}
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {transition-duration:.01ms !important;}
-}
+@media (prefers-reduced-motion: reduce) {*, *::before, *::after {transition-duration:.01ms !important;}}
 </style>
+
 """, unsafe_allow_html=True)
 
 _missing_models = validate_models()
@@ -323,16 +345,16 @@ def voice_button(riders, alerts, key):
     text, code = voice_alert(lang, alert_kind_for(riders, alerts))
     st.components.v1.html(f"""
       <style>
-        .voice-btn {{background:#e8a33d;color:#1a1206;
-          border:2px solid #f5c26b;border-radius:6px;
+        .voice-btn {{background:#ff8a00;color:#fff;
+          border:2px solid #ff8a00;border-radius:14px;
           padding:14px 22px;font-size:16px;font-weight:800;cursor:pointer;
           width:100%;min-height:54px;
-          box-shadow:0 5px 0 #8a5a14,0 10px 18px rgba(0,0,0,.45);
+          box-shadow:0 10px 22px rgba(255,138,0,.32);
           transition:transform .08s ease,box-shadow .08s ease;}}
-        .voice-btn:hover {{background:#f2b04e;transform:translateY(-1px);
-          box-shadow:0 6px 0 #8a5a14,0 14px 22px rgba(0,0,0,.5);}}
+        .voice-btn:hover {{background:#ffa02e;transform:translateY(-1px);
+          box-shadow:0 14px 26px rgba(255,138,0,.38);}}
         .voice-btn:active {{transform:translateY(4px);
-          box-shadow:0 1px 0 #8a5a14,inset 0 2px 6px rgba(0,0,0,.35);}}
+          box-shadow:0 4px 10px rgba(255,138,0,.3);}}
       </style>
       <button class="voice-btn" onclick="speak()">Play voice alert</button>
       <script>
@@ -508,29 +530,118 @@ def view_header(title, sub=""):
 
 
 # ============================ HOME ============================
+_HELMET_SVG = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="white" '
+    'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M4 15a8 8 0 0 1 16 0v1H4z" fill="white" stroke="none"/>'
+    '<path d="M3 19h18"/><path d="m9 18 2.2 2.2L16 15.4" stroke="#ff8a00"/>'
+    '</svg>')
+
+
+@st.cache_data(show_spinner=False)
+def _sample_card_b64():
+    """Real annotated sample (generated by check_multi on
+    samples/multi_riders.jpg: 5 riders, 4 helmet, 1 needs review).
+    Falls back to the plain sample if the annotated file is absent."""
+    for name in ("home_sample_annotated.jpg", "multi_riders.jpg"):
+        path = os.path.join(BASE, "samples", name)
+        if os.path.exists(path):
+            with open(path, "rb") as fh:
+                return base64.b64encode(fh.read()).decode()
+    return ""
+
+
 def render_home():
-    st.markdown("""
-    <div class="app-title">Helmet<span class="accent">Check</span></div>
-    <p class="app-line">Check if riders are wearing helmets.<br>
-    <span class="g">Green</span> helmet · <span class="r">Red</span> no helmet
-    · <span class="y">Yellow</span> needs review</p>
-    """, unsafe_allow_html=True)
+    # ---- top bar: logo | How it works | Try live demo ----
+    with st.container(key="topbar"):
+        logo_col, _sp, how_col, try_col = st.columns([3.2, 2.2, 1.25, 1.55])
+        logo_col.markdown(
+            f'<div class="logo"><span class="logo-mark">{_HELMET_SVG}'
+            '</span>HelmetCheck</div>', unsafe_allow_html=True)
+        with how_col:
+            with st.container(key="how-link"):
+                st.button("How it works", key="nav_how", on_click=go,
+                          args=("how",), use_container_width=True)
+        with try_col:
+            with st.container(key="try-demo"):
+                st.button("Try live demo  →", key="nav_try_demo",
+                          on_click=go, args=("demo",),
+                          use_container_width=True)
     if _missing_models:
         st.error("Model files missing: " + ", ".join(_missing_models)
                  + " — detection is unavailable until restored.")
-    with st.container(key="main-actions"):
-        st.button("Photo", key="nav_photo", on_click=go, args=("photo",),
-                  use_container_width=True)
-        st.button("Live camera", key="nav_live", on_click=go,
-                  args=("live",), use_container_width=True)
-        st.button("Video", key="nav_video", on_click=go,
-                  args=("video",), use_container_width=True)
-    with st.container(key="demo-action"):
-        st.button("Try demo sample", key="nav_demo", on_click=go,
-                  args=("demo",), use_container_width=True)
-    with st.container(key="more-action"):
-        st.button("More", key="nav_more", on_click=go, args=("more",),
-                  use_container_width=True)
+
+    # ---- hero: left copy/actions, right real sample card ----
+    with st.container(key="hero"):
+        left, right = st.columns([1.02, 1.0])
+        with left:
+            st.markdown("""
+            <span class="pill"><span class="dot"></span>
+            For safer roads · India</span>
+            <div class="hero-title">Every rider<br>checked<span
+            class="period">.</span><span class="underline"></span></div>
+            <p class="hero-sub">Photo, live camera or video — uncertain
+            cases go to human review, never an automatic violation.</p>
+            """, unsafe_allow_html=True)
+            with st.container(key="run-demo"):
+                st.button("Run demo — no upload needed  →",
+                          key="nav_demo", on_click=go, args=("demo",),
+                          use_container_width=True)
+            with st.container(key="check-photo"):
+                st.button("⬆  Check your own photo", key="nav_check_photo",
+                          on_click=go, args=("photo",),
+                          use_container_width=True)
+            with st.container(key="segmented"):
+                seg = st.columns(3)
+                with seg[0]:
+                    with st.container(key="seg-photo"):
+                        st.button("▦  Photo", key="nav_photo",
+                                  on_click=go, args=("photo",),
+                                  use_container_width=True)
+                with seg[1]:
+                    st.button("◉  Live camera", key="nav_live",
+                              on_click=go, args=("live",),
+                              use_container_width=True)
+                with seg[2]:
+                    st.button("▶  Video", key="nav_video", on_click=go,
+                              args=("video",), use_container_width=True)
+            with st.container(key="more-action"):
+                st.button("More — report & downloads", key="nav_more",
+                          on_click=go, args=("more",),
+                          use_container_width=True)
+        with right:
+            st.markdown(f"""
+            <div class="sample-card">
+              <div class="sample-head">
+                <span><span class="live-dot"></span>Sample result ·
+                multi_riders.jpg</span>
+                <span class="time">real output</span>
+              </div>
+              <div class="sample-img-wrap">
+                <img src="data:image/jpeg;base64,{_sample_card_b64()}"
+                     alt="Sample riders with helmet detection boxes">
+                <span class="riders-chip">⛶&nbsp; 5 riders detected</span>
+              </div>
+              <div class="count-row">
+                <span class="count-chip chip-green">✓ Helmet
+                  <span class="n">4</span></span>
+                <span class="count-chip chip-red">✕ No helmet
+                  <span class="n">0</span></span>
+                <span class="count-chip chip-yellow">? Needs review
+                  <span class="n">1</span></span>
+              </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+    # ---- footer strip ----
+    st.markdown(f"""
+    <div class="footer-strip">
+      <span>✓&nbsp; <b>{ACC:.1f}% accuracy</b> · {METRICS['test_images']}
+      unseen test images</span>
+      <span class="sep"></span>
+      <span><b>Human-verified flags</b></span>
+    </div>
+    """, unsafe_allow_html=True)
 
 
 # ============================ DEMO ============================
@@ -908,38 +1019,42 @@ def render_more():
                 st.dataframe(hist, use_container_width=True)
 
     with st.expander("How it works"):
-        st.markdown(f"""
-        <div class="stats">
-          <div class="card"><div class="icon">ACCURACY</div>
-            <div class="big">{ACC:.1f}%</div>
-            <div class="small">on {METRICS['test_images']} unseen
-            test images</div></div>
-          <div class="card"><div class="icon">NO-HELMET CAUGHT</div>
-            <div class="big">{RECALL:.1f}%</div>
-            <div class="small">of riders without a helmet were
-            flagged</div></div>
-        </div>
-        <p>Why it matters: helmets reduce the risk of death by
-        <b>42%</b> and head injury by <b>69%</b> (WHO).</p>
-        <div class="step"><div class="num">1</div>
-          <h4>Find every rider</h4>
-          <p>YOLO11n (960px) + YOLO11s (640px) person-detection
-          ensemble + YuNet face detection locate each head —
-          face-only misses helmeted riders, so we use both.</p></div>
-        <div class="step"><div class="num">2</div>
-          <h4>MobileNetV2 features</h4>
-          <p>Pretrained on ImageNet and frozen. We take its 1280
-          pooled features — no giant model to retrain.</p></div>
-        <div class="step"><div class="num">3</div>
-          <h4>SVM classifier</h4>
-          <p>A class-balanced SVM on those features, with threshold
-          and confidence calibration chosen by
-          cross-validation.</p></div>
-        <div class="step"><div class="num">4</div>
-          <h4>Occlusion heatmap</h4>
-          <p>Cover one patch at a time; bright areas changed the
-          decision most — so judges can see <i>why</i>.</p></div>
-        """, unsafe_allow_html=True)
+        render_how_content()
+
+
+def render_how_content():
+    st.markdown(f"""
+    <div class="stats">
+      <div class="card"><div class="icon">ACCURACY</div>
+        <div class="big">{ACC:.1f}%</div>
+        <div class="small">on {METRICS['test_images']} unseen
+        test images</div></div>
+      <div class="card"><div class="icon">NO-HELMET CAUGHT</div>
+        <div class="big">{RECALL:.1f}%</div>
+        <div class="small">of riders without a helmet were
+        flagged</div></div>
+    </div>
+    <p>Why it matters: helmets reduce the risk of death by
+    <b>42%</b> and head injury by <b>69%</b> (WHO).</p>
+    <div class="step"><div class="num">1</div>
+      <h4>Find every rider</h4>
+      <p>YOLO11n (960px) + YOLO11s (640px) person-detection
+      ensemble + YuNet face detection locate each head —
+      face-only misses helmeted riders, so we use both.</p></div>
+    <div class="step"><div class="num">2</div>
+      <h4>MobileNetV2 features</h4>
+      <p>Pretrained on ImageNet and frozen. We take its 1280
+      pooled features — no giant model to retrain.</p></div>
+    <div class="step"><div class="num">3</div>
+      <h4>SVM classifier</h4>
+      <p>A class-balanced SVM on those features, with threshold
+      and confidence calibration chosen by
+      cross-validation.</p></div>
+    <div class="step"><div class="num">4</div>
+      <h4>Occlusion heatmap</h4>
+      <p>Cover one patch at a time; bright areas changed the
+      decision most — so judges can see <i>why</i>.</p></div>
+    """, unsafe_allow_html=True)
 
     st.markdown("""
     <div class="footer">
@@ -949,6 +1064,21 @@ def render_more():
     """, unsafe_allow_html=True)
 
 
+def render_how():
+    view_header("How it works",
+                "Find every rider, check each head, send uncertain "
+                "cases to a human — never an automatic violation.")
+    render_how_content()
+    with st.container(key="run-demo"):
+        st.button("Run demo — no upload needed  →", key="how_run_demo",
+                  on_click=go, args=("demo",), use_container_width=True)
+
+
 VIEWS = {"home": render_home, "demo": render_demo, "photo": render_photo,
-         "live": render_live, "video": render_video, "more": render_more}
-VIEWS.get(st.session_state.view, render_home)()
+         "live": render_live, "video": render_video, "more": render_more,
+         "how": render_how}
+if st.session_state.view == "home":
+    render_home()
+else:
+    with st.container(key="inner"):
+        VIEWS.get(st.session_state.view, render_home)()
