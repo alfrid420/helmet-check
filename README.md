@@ -126,10 +126,18 @@ Single-rider accuracy stays **95.4%** as before.
 3. **Calibrated confidence + uncertainty band** — below 65% confidence
    the app asks for a clearer photo instead of faking a sure answer.
 4. **Live camera tab (v5, realtime; hardened after phone
-   testing)** — WebRTC stream (`streamlit-webrtc`), **HD/FHD
+   testing)** — WebRTC stream (`streamlit-webrtc`), **Stable HD
    back camera by default** (`facingMode: environment`,
-   1920×1080 ideal; front camera selectable, laptops fall back
-   automatically). Every rider is boxed live on the video —
+   1280×720 @ 24 fps with hard constraint maximums; front camera
+   selectable, laptops fall back automatically). Full HD is
+   deliberately not offered: on a real phone 1920×1080@30
+   collapsed into grey pixelation because the WebRTC return
+   encoder cannot carry it. A **Video quality** selector offers
+   Stable HD (default), Smooth 960×540@20 for weak networks, and
+   High detail 1600×900@24 for strong Wi-Fi; returned frames are
+   downscaled to the profile width and encoder bitrate defaults
+   are raised per profile (aiortc VP8 otherwise starts at
+   500 kbps). Every rider is boxed live on the video —
    green = helmet, red = no helmet — with confidence and a live
    count banner. No shutter/photo step. Live uses a strict,
    fast profile (single YOLO11n pass, high person/face gates,

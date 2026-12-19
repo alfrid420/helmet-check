@@ -38,7 +38,10 @@ from predict import UNCERTAIN_BELOW, predict, predict_state
 
 try:
     from streamlit_webrtc import RTCConfiguration, WebRtcMode, webrtc_streamer
-    from live_camera import LiveHelmetProcessor
+    from live_camera import (DEFAULT_QUALITY, QUALITY_PROFILES,
+                             LiveHelmetProcessor,
+                             apply_encoder_bitrate,
+                             media_constraints)
     WEBRTC_AVAILABLE = True
 except Exception:  # keep app alive if the component fails to install
     WEBRTC_AVAILABLE = False
@@ -593,7 +596,8 @@ with tab_cam:
             "🟢 green = helmet, 🔴 red = no helmet, with confidence "
             "and a live count banner. A verdict appears only after "
             "the same rider is confirmed across frames, so objects "
-            "are not misread as riders. HD back camera is requested; "
+            "are not misread as riders. Stable HD (1280×720) is "
+            "requested by default — Full HD pixelates over WebRTC; "
             "video stays smooth while detection runs in the "
             "background.")
     if WEBRTC_AVAILABLE:
@@ -604,6 +608,15 @@ with tab_cam:
                  "(facingMode: environment). Laptops with only a "
                  "front camera fall back to it automatically.")
         facing = "environment" if cam_choice.startswith("📷") else "user"
+        quality = st.radio(
+            "Video quality", list(QUALITY_PROFILES),
+            index=list(QUALITY_PROFILES).index(DEFAULT_QUALITY),
+            horizontal=True, key="live_quality",
+            help="Stable HD is clearest on most networks. Full HD "
+                 "is not offered: it pixelates badly over WebRTC. "
+                 "If video still blocks/freezes, pick Smooth.")
+        st.caption(QUALITY_PROFILES[quality]["help"])
+        apply_encoder_bitrate(quality)
         # STUN is enough on most networks. Some networks (incl.
         # sometimes Streamlit Cloud) need a TURN relay: set
         # TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL in Streamlit
@@ -622,26 +635,22 @@ with tab_cam:
                 "username": _cfg("TURN_USERNAME") or "",
                 "credential": _cfg("TURN_CREDENTIAL") or ""})
         ctx = webrtc_streamer(
-            key=f"helmetcheck-live-{facing}",
+            # Key includes facing+quality so changing either
+            # restarts the stream with the new constraints.
+            key=f"helmetcheck-live-{facing}-{quality}",
             mode=WebRtcMode.SENDRECV,
             rtc_configuration=RTCConfiguration(
                 {"iceServers": ice_servers}),
-            media_stream_constraints={
-                "video": {
-                    # Back camera by default (phones); "ideal" so a
-                    # laptop with only a front camera still works.
-                    "facingMode": {"ideal": facing},
-                    # HD/FHD back camera: inference downscales
-                    # its own copy, display keeps full quality.
-                    "width": {"ideal": 1920, "min": 1280},
-                    "height": {"ideal": 1080, "min": 720},
-                    "aspectRatio": {"ideal": 1.7777777778},
-                    "frameRate": {"ideal": 30, "max": 30},
-                },
-                "audio": False,
-            },
-            video_processor_factory=LiveHelmetProcessor,
+            # Stable HD 1280x720@24fps default with hard maximums
+            # (see live_camera.QUALITY_PROFILES): Full HD caused
+            # bitrate collapse / grey pixelation on a real phone.
+            media_stream_constraints=media_constraints(facing, quality),
+            video_processor_factory=(
+                lambda q=quality: LiveHelmetProcessor(q)),
             async_processing=True,
+            # Small receiver queue: stale frames are dropped
+            # instead of adding lag behind the live moment.
+            video_receiver_size=2,
         )
         if ctx.state.playing and ctx.video_processor:
             stats = ctx.video_processor.stats

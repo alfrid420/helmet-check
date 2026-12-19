@@ -21,9 +21,17 @@ quality, lag):
    Inference input size adapts to measured CPU speed
    (640 -> 512 -> 416 if slow, back up if fast), and a short
    yield between passes leaves CPU for video encoding.
-4. **Better quality.** app.py requests HD/FHD back camera
-   (1920x1080 ideal); inference downscales its own copy, the
-   displayed stream keeps camera resolution.
+4. **Stable quality, not maximum resolution.** Phone testing
+   showed heavy pixelation/grey blocks: 1920x1080@30fps has to
+   travel phone -> server -> phone, and the WebRTC return
+   encoder (aiortc VP8, capped ~1.5 Mbps by default) cannot
+   carry Full HD, so bitrate collapses. Default is now
+   **Stable HD 1280x720@24fps** with a hard max in the camera
+   constraints, the returned frame downscaled to the profile
+   width, and encoder bitrate defaults raised (see
+   QUALITY_PROFILES / apply_encoder_bitrate). A quality
+   selector offers Smooth (weak network) and High detail
+   (strong Wi-Fi only).
 """
 import threading
 import time
@@ -51,6 +59,76 @@ CONFIRM_HITS = 2
 CONFIRM_VOTES = 2
 VOTE_WINDOW = 3
 MAX_MISSES = 2           # confirmed track survives this many misses
+
+# --- Stream quality profiles -------------------------------------
+# More pixels than the link/encoder can carry = pixelation, not
+# quality. Stable HD is the default; Full HD is deliberately not
+# offered (it caused the grey-block collapse on a real phone).
+QUALITY_PROFILES = {
+    "Stable HD (recommended)": {
+        "width": 1280, "height": 720, "fps": 24,
+        "target_bitrate": 1_800_000,
+        "help": "1280×720 · 24 fps — clear and stable on most "
+                "networks."},
+    "Smooth (weak network)": {
+        "width": 960, "height": 540, "fps": 20,
+        "target_bitrate": 1_000_000,
+        "help": "960×540 · 20 fps — use if the video pixelates "
+                "or freezes."},
+    "High detail (strong Wi-Fi)": {
+        "width": 1600, "height": 900, "fps": 24,
+        "target_bitrate": 2_500_000,
+        "help": "1600×900 · 24 fps — only on strong Wi-Fi; can "
+                "pixelate on mobile data."},
+}
+DEFAULT_QUALITY = "Stable HD (recommended)"
+
+
+def media_constraints(facing, quality=DEFAULT_QUALITY):
+    """getUserMedia constraints for a quality profile.
+
+    Hard ``max`` values matter: with only ``ideal`` a phone may
+    still hand over 1920x1080, which is exactly what collapsed.
+    """
+    p = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
+    return {
+        "video": {
+            # Back camera by default (phones); "ideal" so a
+            # laptop with only a front camera still works.
+            "facingMode": {"ideal": facing},
+            "width": {"ideal": p["width"], "max": p["width"]},
+            "height": {"ideal": p["height"], "max": p["height"]},
+            "aspectRatio": {"ideal": p["width"] / p["height"]},
+            "frameRate": {"ideal": p["fps"], "max": p["fps"]},
+        },
+        "audio": False,
+    }
+
+
+def apply_encoder_bitrate(quality=DEFAULT_QUALITY):
+    """Raise aiortc return-encoder bitrate defaults for a profile.
+
+    streamlit-webrtc exposes no bitrate/codec setting, and
+    aiortc's VP8 encoder starts at 500 kbps capped at 1.5 Mbps —
+    too little for HD, hence blocky video even before congestion
+    feedback (REMB) can adapt. Setting the module defaults makes
+    new encoders start near the profile target; REMB still lowers
+    bitrate automatically if the network cannot carry it.
+    Guarded: any aiortc layout change just skips this tuning.
+    Returns the target bitrate applied (or None if skipped).
+    """
+    p = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
+    target = p["target_bitrate"]
+    try:
+        from aiortc.codecs import h264, vpx
+        vpx.DEFAULT_BITRATE = target
+        vpx.MAX_BITRATE = max(vpx.MAX_BITRATE, target)
+        h264.DEFAULT_BITRATE = target
+        h264.MAX_BITRATE = max(h264.MAX_BITRATE, target)
+    except Exception:
+        logger.exception("encoder bitrate tuning skipped")
+        return None
+    return target
 
 
 def _iou(a, b):
@@ -216,7 +294,13 @@ def draw_live_overlay(img_bgr, riders, infer_fps=None, video_fps=None,
 class LiveHelmetProcessor(VideoProcessorBase):
     """WebRTC video processor: live multi-rider helmet overlay."""
 
-    def __init__(self):
+    def __init__(self, quality=DEFAULT_QUALITY):
+        profile = QUALITY_PROFILES.get(
+            quality, QUALITY_PROFILES[DEFAULT_QUALITY])
+        # Returned (annotated) frames are capped at the profile
+        # width so the encoder spends its bitrate on fewer,
+        # cleaner pixels instead of collapsing on Full HD.
+        self.return_max_width = profile["width"]
         self._lock = threading.Lock()
         self._latest_frame = None       # newest frame (reference)
         self._tracker = RiderTracker()
@@ -310,8 +394,17 @@ class LiveHelmetProcessor(VideoProcessorBase):
         """One BGR frame -> annotated BGR frame (testable, no WebRTC).
 
         Draws in place: the ndarray from av is ours to modify, so
-        no full-frame copy is made on the video path.
+        no full-frame copy is made on the video path. Frames wider
+        than the quality profile are downscaled first (some phones
+        ignore constraint maximums) so the return encoder is never
+        fed Full HD.
         """
+        h, w = img_bgr.shape[:2]
+        if w > self.return_max_width:
+            scale = self.return_max_width / w
+            img_bgr = cv2.resize(
+                img_bgr, (self.return_max_width, int(h * scale)),
+                interpolation=cv2.INTER_AREA)
         self._ensure_thread()
         now = time.time()
         if self._infer_ready.is_set():
