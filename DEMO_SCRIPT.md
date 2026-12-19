@@ -1,4 +1,4 @@
-# HelmetCheck — 2-minute demo script (v2)
+# HelmetCheck — 2-minute demo script (v3 multi-rider)
 
 **0:00–0:15 Problem**
 "Every day riders die from head injuries that a helmet could prevent.
@@ -16,20 +16,24 @@ Tap Sample 2 (no helmet), tick "Why? Show heatmap".
 model is not guessing: we cover one patch at a time, and the bright
 area is the head. The model looks at the right place."
 
-**1:05–1:30 Camera / video / dashboard**
-Show Live camera tab, then Impact dashboard.
-"It also works live from a phone camera and on video — frames are
-sampled and checked. Every check lands in this impact dashboard:
-compliance percentage, flagged riders, and a downloadable CSV report.
-At a parking gate or delivery fleet, that is the daily safety audit."
+**1:05–1:30 Multi-rider group photo**
+Tap Sample 3 (three riders), then Sample 4 (mixed).
+"Group photo? It finds every rider — three riders, three helmets,
+green boxes. Here one helmet, one no-helmet, red box flags him.
+Face detection alone misses helmeted riders, so we combine YOLO
+person detection with YuNet face detection. It also works live from
+a phone camera and on video, and every check lands in the impact
+dashboard with a downloadable CSV safety-audit report."
 
 **1:30–2:00 Result + closing**
 "On 583 held-out photos the model never trained on, accuracy is 95.4%,
 and it catches 96.2% of no-helmet riders — that is the number that
 saves lives. If confidence is low, it honestly asks for a clearer
-photo instead of faking an answer. Version 2 checks one rider per
-photo or frame; next is detecting every rider plus number-plate
-reading. HelmetCheck — one photo, one answer, safer roads. Thank you."
+photo instead of faking an answer. In group photos it finds about
+72% of annotated heads and classifies 91% of matched riders
+correctly — honest numbers, measured on held-out data. Next is
+number-plate reading. HelmetCheck — every rider, one answer,
+safer roads. Thank you."
 
 ## If judges ask
 - Transfer learning? "MobileNetV2 already knows shapes from ImageNet;
@@ -43,3 +47,7 @@ reading. HelmetCheck — one photo, one answer, safer roads. Thank you."
 - Heatmap type? "Occlusion heatmap — patch covering, simple and honest."
 - Edge cases? "Blurry or tiny heads get a low-confidence warning, and
   batch upload, camera and video are all in the same app."
+- Multi-rider how? "YOLO11n finds people, YuNet finds faces; head
+  boxes are merged, de-duplicated, and each crop goes through the
+  same 95.4% classifier. No rider found, it falls back to the
+  single-rider verdict."

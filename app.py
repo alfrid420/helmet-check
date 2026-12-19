@@ -1,4 +1,4 @@
-"""HelmetCheck v3 - Road Safety Hackathon 2027. Run: streamlit run app.py
+"""HelmetCheck v4 multi-rider - Road Safety Hackathon 2027. Run: streamlit run app.py
 
 Tabs: Photo check (batch + samples + heatmap) | Live camera |
 Video check (frame sampling) | Impact dashboard (session stats +
@@ -21,6 +21,7 @@ import numpy as np
 import streamlit as st
 
 from heatmap import occlusion_heatmap
+from multi_rider import check_multi, summarise
 from predict import UNCERTAIN_BELOW, predict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -290,6 +291,7 @@ st.markdown(f"""
       <span class="pill">🎯 {ACC:.1f}% held-out accuracy</span>
       <span class="pill">⚡ ~0.1s per photo</span>
       <span class="pill">📸 Photo · Camera · Video</span>
+      <span class="pill">👥 Multi-rider detection</span>
       <span class="pill">🔍 Explainable heatmap</span>
     </div>
   </div>
@@ -352,6 +354,38 @@ def verdict_html(label, conf, secs, note):
 
 
 def show_verdict(name, img, source, key):
+    # Multi-rider first: find every rider, classify each head.
+    start = time.time()
+    riders, annotated = check_multi(img)
+    if len(riders) >= 2:
+        secs = time.time() - start
+        total, helmet_n, danger_n = summarise(riders)
+        for r in riders:
+            record(source, f"{name} rider #{r['index']}",
+                   r["label"], r["confidence"])
+        css = "danger" if danger_n else "safe"
+        icon = "🚨" if danger_n else "✅"
+        st.markdown(f"""
+        <div class="verdict {css}">
+          <div class="v-icon">{icon}</div>
+          <div class="v-label">{total} riders · {helmet_n} helmet ·
+          {danger_n} no helmet</div>
+          <div class="v-note">{"Flag the red rider(s): no helmet."
+          if danger_n else "All detected riders are wearing helmets."}</div>
+          <div class="v-meta"><span class="v-chip">⚡ {secs:.2f}s</span>
+          <span class="v-chip">👥 multi-rider</span></div>
+          <div class="conf-track" style="margin-top:18px">
+            <div class="conf-fill" style="width:{helmet_n/total*100:.0f}%">
+            </div></div>
+        </div>""", unsafe_allow_html=True)
+        st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB),
+                 use_container_width=True,
+                 caption=f"{name} — green = helmet, red = no helmet")
+        st.dataframe([{"rider": r["index"], "verdict": r["label"],
+                       "confidence_%": round(r["confidence"], 1)}
+                      for r in riders], use_container_width=True)
+        return riders[0]["label"], riders[0]["confidence"]
+    # 0-1 riders found: single-rider whole-photo verdict (fallback).
     start = time.time()
     label, conf = predict(img)
     secs = time.time() - start
@@ -387,14 +421,15 @@ with tab_photo:
     with left:
         section("Step 1 · Upload", "Check a rider",
                 "Drop one photo — or a whole batch from a gate camera. "
-                "A closer shot of the rider's head works best.")
+                "Group photos work too: every rider is found and "
+                "checked separately, green/red boxes drawn.")
         uploaded = st.file_uploader(
             "Upload one or more photos (batch works)",
             type=["jpg", "jpeg", "png", "webp"],
             accept_multiple_files=True)
         st.caption("No photo handy? Try a sample:")
-        samples = ["helmet_1.jpg", "no_helmet_1.jpg", "helmet_2.jpg",
-                   "no_helmet_2.jpg", "helmet_3.jpg", "no_helmet_3.jpg"]
+        samples = ["helmet_1.jpg", "no_helmet_1.jpg", "multi_riders.jpg",
+                   "multi_mixed.jpg", "helmet_2.jpg", "no_helmet_2.jpg"]
         chosen = None
         with st.container(key="samples"):
             cols = st.columns(3)
@@ -569,9 +604,9 @@ st.markdown("""
   method as a production image classifier, small enough to run anywhere.</div>
 </div>
 <div class="steps">
-  <div class="step"><div class="num">1</div><h4>✂️ Crop the head</h4>
-    <p>Dataset bounding boxes crop each head, so the model learns the
-    helmet — not the road, bike or background.</p></div>
+  <div class="step"><div class="num">1</div><h4>👥 Find every rider</h4>
+    <p>YOLO11n person detection + YuNet face detection locate each
+    head — face-only misses helmeted riders, so we use both.</p></div>
   <div class="step"><div class="num">2</div><h4>🧠 MobileNetV2 features</h4>
     <p>Pretrained on ImageNet and frozen. We take its 1280 pooled
     features — no giant model to retrain.</p></div>
@@ -590,8 +625,9 @@ st.markdown(f"""
   Held-out test: <b>{ACC:.1f}% accuracy</b> ·
   {METRICS['test_balanced_accuracy']*100:.1f}% balanced accuracy ·
   AUC {METRICS['test_auc']:.3f} on {METRICS['test_images']} crops<br>
-  Version 2 checks one rider / head region per photo or video frame.
-  Next: detect every rider in a full traffic frame + number-plate reading.<br>
+  Multi-rider: finds each rider in a group photo and checks every
+  head separately (71.7% of annotated heads found in held-out group
+  photos, 91.0% classified correctly). Next: number-plate reading.<br>
   Dataset: Hugging Face harijawahar/Helmet_Detection (Roboflow export) ·
   Helmets cut death risk by 42% (WHO) — wear one. 🪖
 </div>

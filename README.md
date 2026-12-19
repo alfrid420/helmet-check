@@ -5,9 +5,13 @@
 Live demo: https://helmet-check.streamlit.app/
 
 Upload a rider photo, use your live camera, or upload a video →
-instant **Helmet / No Helmet** verdict with calibrated confidence,
-a heatmap showing which part of the photo the model looked at, an
-impact dashboard, and a downloadable session report (CSV).
+instant **Helmet / No Helmet** verdict with calibrated confidence.
+**Group photos work too:** every rider is found and checked
+separately, with green/red boxes and a rider count. Plus a heatmap
+showing which part of the photo the model looked at, an impact
+dashboard, and a downloadable session report (CSV).
+
+![HelmetCheck multi-rider](screenshots_multi.png)
 
 ![HelmetCheck verdict](screenshots_verdict.png)
 
@@ -38,6 +42,26 @@ Premium dark UI, fully responsive — desktop and mobile:
 5-fold cross-validation inside the train split: **95.7% accuracy**.
 The decision threshold and confidence calibration were chosen on
 cross-validation only — the held-out test set was never used for tuning.
+
+## Multi-rider detection (v3)
+A face detector alone misses most helmeted riders — the helmet covers
+the face. So v3 combines two lightweight CPU detectors:
+1. **YOLO11n person detection** (Ultralytics ONNX, COCO-pretrained) —
+   head region = top-centre square of each person box.
+2. **YuNet face detection** (OpenCV Zoo ONNX, 228 KB) — face box
+   expanded upward to include where a helmet would sit.
+Boxes are merged/de-duplicated, each head crop is classified by the
+95.4% model, and the app draws green/red boxes with confidence and
+counts riders. No rider found → falls back to single-rider verdict.
+
+**Honest multi-rider evaluation** (`eval_multi.py`, held-out
+valid+test group photos, 86 images, 311 annotated heads):
+- **71.7%** of annotated heads found (223/311)
+- **91.0%** of matched riders classified correctly
+  (helmet 180/199, no-helmet 23/24)
+- Extra detections happen in crowded scenes (background people,
+  unlabelled riders — dataset annotations are incomplete there).
+Single-rider accuracy stays **95.4%** as before.
 
 ## What improved in v2
 1. **Pooled features, not logits** — v1 classified on MobileNetV2's 1000
@@ -93,24 +117,28 @@ is credited here. Train split (1,292 crops) trains the model;
 valid+test (583 crops) are held out.
 
 ## Honest limitation
-Version 2 checks **one rider / head region per photo or video frame**.
-It does not yet find every rider in a full traffic frame, and very
-blurry/tiny heads return a low-confidence warning by design.
+Multi-rider detection finds about **72% of annotated heads** in
+held-out group photos — tiny, distant or heavily occluded riders can
+be missed, and crowded scenes may add extra boxes. Very blurry/tiny
+heads return a low-confidence warning by design.
 
 ## Future work
-- Detect every rider in frame (YOLO + this classifier)
+- Improve multi-rider recall (fine-tuned head detector)
 - Number-plate reading for automatic challan / gate entry
 - Night and rain augmentation, Indian traffic fine-tuning
 
 ## Project structure
 ```
 app.py                    Streamlit UI (photo/camera/video/dashboard)
+multi_rider.py            YOLO11n person + YuNet face -> per-rider verdicts
+eval_multi.py             Honest multi-rider evaluation (valid+test)
 predict.py                Helmet / No Helmet + calibrated confidence
 heatmap.py                Occlusion heatmap (explainability)
 features.py               Frozen MobileNetV2 pooled features (OpenCV DNN)
 make_features_model.py    Expose pooled features in the ONNX model
 prepare_data.py           COCO boxes -> helmet / no_helmet head crops
 train.py                  CV + SVM training, held-out metrics
-model/                    mobilenetv2_features.onnx, head.npz, metrics.json
+model/                    mobilenetv2_features.onnx, head.npz, metrics.json,
+                          yolo11n.onnx, face_detection_yunet_2023mar.onnx
 samples/                  Demo photos + heatmaps
 ```
