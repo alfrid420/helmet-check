@@ -33,17 +33,30 @@ HelmetCheck turns any camera into a helmet checkpoint:
 - **Violation evidence PDF** — every flagged no-helmet rider becomes
   an event with a unique ID, SHA-256 image hashes, timestamp,
   checkpoint/location, confidence, model version, and a human-review
-  status. One click downloads a police-ready PDF (plus JSON/CSV
+  status. One click downloads a review-ready PDF (plus JSON/CSV
   export) with a human-verification disclaimer: AI evidence, never
   an auto-challan. Optional privacy blur covers faces (and,
   experimentally, plate-like regions) in shared images.
-- **Safety score + dashboard** — one 0–100 checkpoint score with a
-  grade (A+ to E), compliance %, violations, CSV audit export, and a
+- **Safety score + review dashboard** — one experimental 0–100
+  checkpoint score with a grade (A+ to E): compliance % over
+  decided riders (Needs Review excluded) − 2 points per flagged
+  violation, penalty capped at 20, floor 0; plus compliance %,
+  violations, CSV audit export, and a
   shareable PNG report card for WhatsApp/LinkedIn.
 - **Night mode** — CLAHE + gamma low-light enhancement, auto-suggested
   when a photo is dark, with before/after shown side by side.
 - **Explainability** — an occlusion heatmap shows which part of the
   photo the model actually looked at.
+- **Triple-riding review flag** — ≥3 associated riders grouped on
+  one motorcycle draws a purple outline (“TRIPLE RIDING - REVIEW”):
+  a human-review flag, not an auto-challan, and it never changes a
+  rider's helmet verdict.
+- **Hindi / Telugu / English voice alert** — tap to play, spoken by
+  the browser (`speechSynthesis`, en-IN / hi-IN / te-IN). A Needs
+  Review scene never says “safe”; it asks for a manual check.
+- **One-tap Judge Demo tab** — first tab, no upload: group sample
+  with per-rider verdicts → no-motorcycle sample returning Needs
+  Review → voice alert. The whole story in about 60 seconds.
 - **HTTP API** — a lightweight FastAPI service (`GET /health`,
   `POST /predict`) so a gate system or dashboard can integrate the
   same models. ⚠️ It has **no authentication — local/demo only,
@@ -64,7 +77,8 @@ HelmetCheck turns any camera into a helmet checkpoint:
    pooled features just before that layer and train an RBF SVM on
    them. That single change took held-out accuracy from 90.9% to
    **95.4%**.
-3. **Honest uncertainty.** Confidence is Platt-calibrated, and below
+3. **Honest uncertainty.** Confidence is Platt-calibrated and
+   capped at 99.9% (an estimate, not certainty), and below
    65% the answer is **Needs Review** (yellow) — the system asks for a
    clearer photo instead of faking certainty, and uncertain riders are
    never counted as violations. If no rider is detected, it says so
@@ -74,7 +88,12 @@ HelmetCheck turns any camera into a helmet checkpoint:
    person/face corroboration, and temporal confirmation across frames
    — so chairs, doors, and posters do not become "riders", while
    inference runs in a background thread so the video stays smooth.
-5. **Runs anywhere.** Everything is ONNX on CPU: no GPU, no
+5. **Only 3 additions, chosen for the Riders / Pedestrians theme.**
+   Triple-riding flag, local-language voice alert, and a one-tap
+   Judge Demo — each built only on signals we already have
+   (motorcycle association, per-rider states, bundled samples).
+   Quality over feature count.
+6. **Runs anywhere.** Everything is ONNX on CPU: no GPU, no
    TensorFlow, no scikit-learn at run time (the SVM is exported to
    plain NumPy). A laptop or phone at a checkpoint is enough.
 
@@ -109,7 +128,8 @@ HelmetCheck turns any camera into a helmet checkpoint:
 | 5-fold CV accuracy (train split) | 95.7% |
 | Multi-rider head recall | **81.0%** (252/311 annotated heads, 86 group photos) |
 | Matched-rider classification | **93.3%** (helmet 210/226, no-helmet 25/26) |
-| Speed | ~0.1 s per single-rider classification, CPU, no GPU; ~4 live detection passes/sec in simulated-stream test |
+| Tests | **65 tests passed** (`pytest -q tests`) |
+| Speed (CPU, no GPU) | `predict` 11–15 ms median per head crop; photo ensemble ~880 ms median per group photo; live ~3.7 detection passes/s (`PERFORMANCE.md`) |
 
 ## Impact
 
@@ -138,6 +158,7 @@ the evidence workflow around it.
   evaluated there. Night enhancement helps, it does not erase domain
   shift.
 - Blurry/tiny heads return Needs Review by design.
+- **Explicitly NOT added** (quality over feature count): helmet strap/quality check, child-age detection, speed / wrong-side detection, impact calculator, map, and offline mode. We have no labels or camera calibration to support those claims honestly, so we did not fake them.
 - No number-plate reading, no identity recognition, no automatic
   fines — a human always verifies before any action.
 - The API has **no authentication — it is a local/demo service
@@ -159,12 +180,16 @@ the evidence workflow around it.
 
 ## Demo flow (2 minutes)
 
-1. Upload a group photo → every rider boxed, counted, confidence shown.
+1. **Judge Demo tab (first tab), one tap** → group sample with
+   per-rider verdicts (purple triple-riding outline if ≥3 riders
+   share one motorcycle), then the no-motorcycle sample returning
+   Needs Review, then tap the Hindi/Telugu/English voice alert.
 2. Open live camera on a phone → back camera, riders boxed in realtime.
 3. Show a dark photo → night mode before/after.
 4. Open the dashboard → safety score, compliance, download the
    evidence PDF and the shareable report card.
-5. Close on the honest numbers: 95.4% single-rider, 81.0% multi-rider
-   recall, Needs Review instead of fake certainty.
+5. Close on the honest numbers: 95.4% single-rider, 96.2% no-helmet
+   recall, 81.0% multi-rider recall, 93.3% matched riders correct,
+   65 tests passed, Needs Review instead of fake certainty.
 ## Real-world test
 Before demoing, run `REAL_WORLD_TEST_CHECKLIST.md` (Android, laptop, weak network) and record pass/fail honestly.

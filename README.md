@@ -14,6 +14,36 @@ showing which part of the photo the model looked at, a review dashboard,
 and downloadable evidence reports (PDF/CSV/JSON).
 
 
+## Latest additions — only 3 (Riders / Pedestrians theme)
+
+Deliberately capped at three additions; quality over feature count:
+
+1. **Triple-riding review flag** — when **≥3 associated riders** are
+   grouped on one motorcycle, that motorcycle gets a **purple outline**
+   labelled “TRIPLE RIDING - REVIEW”. It is a human-review flag only,
+   **not an auto-challan**, and it does not change any rider's helmet
+   verdict (`differentiators.py`).
+2. **Hindi / Telugu / English voice alert** — pick a language and tap
+   to play; speech runs in the browser via `speechSynthesis`
+   (en-IN / hi-IN / te-IN), no server TTS. Priority: triple-riding →
+   no-helmet → Needs Review → all-helmet. A **Needs Review scene never
+   says “safe”** — it asks for a manual check.
+3. **One-tap Judge Demo tab** — the **first tab** in the app. One tap
+   runs the full story on bundled samples with no upload: a group
+   sample with per-rider verdicts, then a no-motorcycle sample that
+   correctly returns **Needs Review** (never a false violation), with
+   the voice alert available on each result.
+
+**Explicitly NOT added** (quality over feature count): helmet strap/quality check, child-age detection, speed / wrong-side detection, impact calculator, map, and offline mode. We have no labels or camera calibration to support those claims honestly, so we did not fake them.
+
+**65 tests passed** (`pytest -q tests`). Headline numbers unchanged:
+**95.4%** single-rider accuracy, **96.2%** no-helmet recall,
+**81.0%** multi-rider heads found, **93.3%** matched riders correct.
+
+![HelmetCheck Judge Demo tab](screenshots_judge_demo.png)
+
+![HelmetCheck Judge Demo run](screenshots_judge_demo_run.png)
+
 ## v7 upgrade — reliability & responsible AI
 - **Three states everywhere:** 🟢 Helmet · 🔴 No Helmet · 🟡 Needs
   Review. Low-confidence riders are Needs Review — never counted as
@@ -33,7 +63,7 @@ and downloadable evidence reports (PDF/CSV/JSON).
 - **Hardening:** 10 MB photo / 100 MB video limits, corrupted-file
   handling, model-file validation, structured logging, privacy
   blur toggle (faces; experimental plate-region heuristic).
-- **Tests + CI:** `pytest -q tests` (suite in `tests/`), GitHub
+- **Tests + CI:** **65 tests passed** — `pytest -q tests` (suite in `tests/`), GitHub
   Actions in `.github/workflows/tests.yml`. The legacy script-style
   `test_live_camera.py` in the repo root is excluded from CI (it
   writes a screenshot) — run it manually with
@@ -195,9 +225,10 @@ Single-rider accuracy stays **95.4%** as before.
 pip install -r requirements.txt
 streamlit run app.py
 ```
-Tabs: 📸 Photo check (batch + samples) · 🎥 Live camera
+Tabs: 🏆 Judge demo (first tab, one tap, no upload) ·
+📸 Photo check (batch + samples) · 🎥 Live camera
 (realtime WebRTC, back camera default) · 🎬 Video check ·
-📊 Review dashboard + evidence PDF/CSV/JSON exports.
+📊 Impact / review dashboard + evidence PDF/CSV/JSON exports.
 
 Live-camera test (simulated stream, no webcam needed):
 ```bash
@@ -239,6 +270,8 @@ core.py                   Three states, upload validation, privacy blur
 tracking.py               IoU tracker, persistent rider IDs, deduped events
 events.py                 Evidence events: ID, SHA-256, review status, export
 dashboard.py              Dashboard aggregation (filters, charts data)
+differentiators.py        Triple-riding review flag (purple outline),
+                          Hindi/Telugu/English voice-alert text/logic
 video_analysis.py         Per-rider video detection + annotated MP4
 api.py                    FastAPI demo API (NO AUTH - local/demo only)
 evidence.py               Evidence PDF, safety score, night enhancement,
@@ -255,7 +288,7 @@ make_features_model.py    Expose pooled features in the ONNX model
 prepare_data.py           COCO boxes -> helmet / no_helmet head crops
 train.py                  CV + SVM training, held-out metrics
 benchmark.py              Measured performance report (PERFORMANCE.md)
-tests/                    pytest suite (run: pytest -q tests)
+tests/                    pytest suite, 65 tests passed (run: pytest -q tests)
 .github/workflows/        CI (tests.yml; legacy test_live_camera.py
                           excluded, benchmark.py syntax-checked only)
 model/                    mobilenetv2_features.onnx, head.npz, metrics.json,

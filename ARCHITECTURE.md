@@ -11,7 +11,15 @@ Honest headline numbers (held-out data, never used for tuning):
 single-rider classifier **95.4%** accuracy on 583 held-out head crops;
 multi-rider detection finds **81.0%** of annotated heads (252/311) in
 held-out group photos, and **93.3%** of matched riders are classified
-correctly. Details and caveats are in [Limitations](#limitations).
+correctly; no-helmet recall is **96.2%** (76/79). **65 tests passed**
+(`pytest -q tests`). Details and caveats are in
+[Limitations](#limitations).
+
+**Latest additions — only 3** (Riders / Pedestrians theme, quality
+over feature count): (1) triple-riding review flag, (2)
+Hindi/Telugu/English voice alert, (3) one-tap Judge Demo tab — see
+`differentiators.py` and the Judge Demo tab in `app.py`.
+**Explicitly NOT added** (quality over feature count): helmet strap/quality check, child-age detection, speed / wrong-side detection, impact calculator, map, and offline mode. We have no labels or camera calibration to support those claims honestly, so we did not fake them.
 
 ## System diagram
 
@@ -25,8 +33,8 @@ flowchart TD
     end
 
     subgraph UI["Streamlit app (app.py) — primary demo"]
-        TABS["Tabs: Photo · Live · Video · Dashboard"]
-        DASH["Impact / police dashboard<br/>compliance, safety score,<br/>CSV + shareable report card"]
+        TABS["Tabs: Judge demo (first) · Photo · Live · Video · Dashboard"]
+        DASH["Impact / review dashboard<br/>compliance, safety score (experimental),<br/>CSV + shareable report card"]
     end
 
     subgraph API["FastAPI service (api.py) — demo-only, no auth"]
@@ -38,6 +46,7 @@ flowchart TD
         CORE["core.py<br/>classify_state · validate_image_bytes<br/>MODEL_VERSION"]
         TRACK["tracking.py<br/>IoU tracker, rider IDs"]
         EVENTS["events.py<br/>deduped, timestamped events"]
+        DIFF["differentiators.py<br/>triple-riding review flag<br/>voice-alert text/logic"]
     end
 
     subgraph Vision["Vision pipeline (CPU, ONNX)"]
@@ -51,7 +60,7 @@ flowchart TD
     subgraph Outputs
         VERDICT["Per-rider verdicts<br/>green / red / yellow boxes<br/>+ calibrated confidence"]
         EVIDENCE["Evidence PDF (evidence.py)<br/>timestamp, location, photo<br/>human-verification disclaimer"]
-        SCORE["Safety score 0-100 (A+ to E)<br/>compliance % - 2/violation"]
+        SCORE["Safety score 0-100 (A+ to E, experimental)<br/>compliance % over decided riders<br/>- 2/violation, penalty cap 20, floor 0"]
     end
 
     PHOTO --> TABS
@@ -66,6 +75,8 @@ flowchart TD
     FEAT --> SVM
     SVM --> CORE
     CORE --> VERDICT
+    VERDICT --> DIFF
+    DIFF --> TABS
     VERDICT --> DASH
     VERDICT --> EVIDENCE
     VERDICT --> SCORE
@@ -81,11 +92,12 @@ flowchart TD
 
 | Component | File(s) | Role |
 |---|---|---|
-| Streamlit UI | `app.py` | Photo check (batch + samples), live camera, video check, impact/police dashboard. Premium dark UI, responsive on desktop and mobile. |
+| Streamlit UI | `app.py` | Photo check (batch + samples), live camera, video check, impact/review dashboard. Premium dark UI, responsive on desktop and mobile. |
+| Judge Demo + differentiators | `app.py` (first tab), `differentiators.py` | One-tap demo on bundled samples: group sample → no-motorcycle sample (Needs Review, never a false violation) → voice alert. `scene_alerts` groups associated riders by overlapping motorcycle box (IoU ≥ 0.35); ≥3 riders on one motorcycle = triple-riding **review flag** drawn as a purple outline — not an auto-challan, helmet verdicts unchanged. Voice alert: Hindi/Telugu/English text + BCP-47 lang (`hi-IN`/`te-IN`/`en-IN`) spoken in-browser via `speechSynthesis` on tap (no server TTS); priority triple → no-helmet → Needs Review → safe, so Needs Review never says “safe”. Screenshots: `screenshots_judge_demo.png`, `screenshots_judge_demo_run.png`. |
 | Live camera | `live_camera.py` | Realtime WebRTC processor (`streamlit-webrtc`): **Stable HD 1280×720@24fps back camera by default** on phones (`facingMode: environment`, hard constraint maximums; Full HD deliberately not offered — it pixelates over WebRTC), quality selector (Smooth 960×540@20 weak network / High detail 1600×900@24 strong Wi-Fi), front camera selectable, laptop fallback. Returned frames are downscaled to the profile width and aiortc encoder bitrate defaults are raised per profile. Inference runs in a background thread on the freshest frame (frame skipping, adaptive input size); temporal confirmation requires the same rider across detection passes before a verdict is shown. Snapshot check is the backup when WebRTC is blocked (optional TURN relay via Streamlit secrets). |
 | Multi-rider detection | `multi_rider.py` | Finds every rider's head. Photo profile: YOLO11n @960px + YOLO11s-fp16 @640px person ensemble (head = top-centre square of the person box) merged with YuNet face boxes (expanded upward to include a possible helmet), de-duplicated by IoU/containment. Live profile: one fast YOLO11n pass with strict confidence gates, plausibility filters, and person/face corroboration, so chairs/doors/posters do not become "riders". |
 | Feature extraction | `features.py` | Frozen ImageNet MobileNetV2 (ONNX, OpenCV DNN) → 1280-d pooled features per head crop. Thread-locked; the ONNX exposes the pooled tensor as a second output (`make_features_model.py`). |
-| Classifier | `predict.py` | RBF-kernel SVM trained on the pooled features, exported to plain NumPy arrays (`model/head.npz`) with Platt calibration. Decision threshold and calibration chosen by 5-fold cross-validation inside the training split only. Below 65% confidence the state is **Needs Review**, not a forced verdict. |
+| Classifier | `predict.py` | RBF-kernel SVM trained on the pooled features, exported to plain NumPy arrays (`model/head.npz`) with Platt calibration. Decision threshold and calibration chosen by 5-fold cross-validation inside the training split only. Confidence is capped at 99.9% (calibrated estimate, not certainty). Below 65% confidence the state is **Needs Review**, not a forced verdict. |
 | Explainability | `heatmap.py` | 9×9 occlusion grid: cover one patch at a time, re-predict, show which regions changed the decision. |
 | Evidence & impact | `evidence.py` | Violation evidence PDF (summary page + one page per flagged rider: timestamp, checkpoint/location, confidence, annotated photo, human-verification disclaimer), safety score, night/low-light enhancement (CLAHE + gamma, auto-suggested from a brightness check, before/after shown), shareable PNG report card. No new dependencies (OpenCV + PIL). |
 | Shared core | `core.py` | Single source of truth used by both the app and the API: `classify_state` (Helmet / No Helmet / Needs Review), `validate_image_bytes` (upload validation), `MODEL_VERSION`. |
@@ -121,20 +133,30 @@ confident whole-image verdict on a group photo can be confidently
 wrong. Whole-image classification is available only as an explicit
 close-up mode for a single head crop.
 
+**Judge Demo / scene flags / voice.** The Judge Demo tab (first tab)
+runs bundled samples through the same photo pipeline — group sample,
+then a no-motorcycle sample that returns Needs Review — so judges
+see per-rider verdicts, any purple triple-riding outline, and the
+tap-to-play Hindi/Telugu/English voice alert with no upload. Scene
+flags are computed from rider→motorcycle association only; they add
+a review flag, never a violation or challan by themselves.
+
 **Live camera.** WebRTC frames → background inference thread (freshest
 frame only, older frames skipped) → strict/fast detection profile →
 temporal confirmation across passes → boxes and count banner drawn on
-the video. Measured ~4 detection passes/sec in the simulated-stream
-test (`test_live_camera.py`); the photo ensemble (~0.8 s/frame) is
-deliberately not used live.
+the video. Measured ~3.7 detection passes/s for the live profile
+(`PERFORMANCE.md`, via `benchmark.py`); the photo ensemble
+(~880 ms median per group photo) is deliberately not used live.
+Single-crop `predict` is 11–15 ms median.
 
 **Video check.** Frames are sampled, riders detected per frame,
 tracked with stable IDs, and collapsed into de-duplicated events with
 timestamps instead of one dashboard row per sampled frame.
 
 **Dashboard / evidence.** Session results aggregate into compliance %,
-violation count, safety score (compliance % − 2 points per flagged
-violation, penalty capped at 20, floor 0; graded A+ to E), checks by
+violation count, experimental safety score (compliance % over
+decided riders − 2 points per flagged violation, penalty capped
+at 20, floor 0; graded A+ to E), checks by
 source, CSV audit export, shareable PNG report card, and the evidence
 PDF. Needs Review riders are not counted as violations.
 
@@ -203,8 +225,9 @@ uvicorn api:app --host 127.0.0.1 --port 8000
 
 Bind to localhost by default. CORS is off unless
 `HELMETCHECK_CORS_ORIGINS` is set (comma-separated allow-list).
-Everything runs on CPU (~0.1 s per single-rider classification;
-the photo detection ensemble is the slower path), so a small VM or a
+Everything runs on CPU (`predict` 11–15 ms median per head crop;
+photo ensemble ~880 ms median per group photo; live profile
+~3.7 detection passes/s — `PERFORMANCE.md`), so a small VM or a
 laptop at a checkpoint is enough — no GPU instance required.
 
 ## Security & privacy
@@ -262,6 +285,7 @@ laptop at a checkpoint is enough — no GPU instance required.
 - **Live mode trades recall for precision and speed:** strict gates
   plus temporal confirmation stop objects becoming riders, but a
   briefly-visible rider may not be confirmed.
+- **Explicitly NOT added** (quality over feature count): helmet strap/quality check, child-age detection, speed / wrong-side detection, impact calculator, map, and offline mode. We have no labels or camera calibration to support those claims honestly, so we did not fake them.
 - **No plate reading, no identity, no auto-enforcement.** The system
   flags; a human decides.
 - **API is unauthenticated and stateless** (see Security). Session

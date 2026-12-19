@@ -25,6 +25,8 @@ import streamlit as st
 from core import (MODEL_VERSION, logger, privacy_blur,
                   validate_image_bytes, validate_models,
                   validate_video_bytes)
+from differentiators import (alert_kind_for, annotate_scene,
+                             scene_alerts, voice_alert)
 from dashboard import (checkpoint_comparison, compliance_by_hour,
                        confidence_histogram, counts as dash_counts,
                        filter_history, violations_by_day)
@@ -50,7 +52,7 @@ except Exception:  # keep app alive if the component fails to install
 BASE = os.path.dirname(os.path.abspath(__file__))
 METRICS = json.load(open(os.path.join(BASE, "model", "metrics.json")))
 st.set_page_config(page_title="HelmetCheck — AI Helmet Detection",
-                   page_icon="🪖", layout="wide",
+                   page_icon="HC", layout="wide",
                    initial_sidebar_state="collapsed")
 
 
@@ -299,6 +301,56 @@ hr {border-color:rgba(255,255,255,.12) !important;}
   *, *::before, *::after {animation-duration:.01ms !important; animation-iteration-count:1 !important;
     transition-duration:.01ms !important;}
 }
+
+/* ---- professional / restrained overrides ---- */
+.stApp {background:linear-gradient(180deg,#0b1220 0%,#0d1626 100%);}
+h1,h2,h3,h4,.sec-title,.card .big,.verdict .v-label,.step .num {
+  font-family:'Inter',system-ui,sans-serif !important; letter-spacing:-.01em;}
+.hero {background:#101b2e; border:1px solid #22314d; border-radius:16px;
+  box-shadow:none; animation:none;}
+.hero::before {display:none;}
+.hero h1 {font-weight:700;}
+.hero h1 .grad {background:none; -webkit-text-fill-color:#e8a33d; color:#e8a33d;}
+.badge {color:#cbd5e1; background:#16233a; border:1px solid #2b3d5c;
+  letter-spacing:.1em;}
+.badge .dot {background:#4ade80; animation:none; box-shadow:none;}
+.pill {background:#16233a; border:1px solid #2b3d5c; border-radius:8px;
+  backdrop-filter:none;}
+.pill:hover {transform:none; border-color:#41597f;}
+.hero-visual {border-radius:12px; border:1px solid #2b3d5c; box-shadow:none;}
+.scanline {display:none;}
+.hero-chip {background:rgba(10,26,18,.92); border:1px solid #2f5d43;
+  border-radius:10px; animation:none; font-weight:600;}
+.card,.step {background:#101b2e; border:1px solid #22314d;
+  border-radius:12px; box-shadow:none;}
+.card:hover,.step:hover {transform:none; border-color:#334a6e; box-shadow:none;}
+.card .icon {font-size:.72rem; font-weight:700; letter-spacing:.14em;
+  color:#94a3b8; margin-bottom:10px;}
+.card .big {background:none; -webkit-text-fill-color:#f1f5f9;
+  color:#f1f5f9; font-weight:700; font-size:2rem;}
+.eyebrow {color:#e8a33d; letter-spacing:.14em;}
+[data-testid="stTabs"] [role="tablist"] {background:#101b2e;
+  border:1px solid #22314d; border-radius:12px; box-shadow:none;}
+[data-testid="stTab"] {border-radius:8px !important;}
+[data-testid="stTab"][aria-selected="true"] {background:#e8a33d !important;
+  box-shadow:none;}
+.stButton button,.stDownloadButton button {
+  background:#e8a33d; border-radius:10px; box-shadow:none; font-weight:600;}
+.stButton button:hover,.stDownloadButton button:hover {
+  transform:none; filter:brightness(1.05); box-shadow:none;}
+[data-testid="stFileUploaderDropzone"] {border:1.5px dashed #41597f !important;
+  border-radius:12px !important;}
+[data-testid="stFileUploaderDropzone"] button {background:#e8a33d !important;
+  border-radius:8px !important; box-shadow:none;}
+[data-testid="stImage"] img,[data-testid="stDataFrame"] {border-radius:12px;
+  box-shadow:none;}
+.verdict {border-radius:14px; animation:none; box-shadow:none !important;}
+.verdict::before {display:none;}
+.verdict .v-icon {width:52px; height:52px; font-size:1.5rem; font-weight:700;}
+.verdict .v-label {font-size:1.8rem; font-weight:700;}
+.step .num {background:#e8a33d; border-radius:8px; box-shadow:none;
+  width:32px; height:32px;}
+.footer {border-radius:12px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -311,39 +363,39 @@ st.markdown(f"""
     Built for parking gates, fleet depots and traffic checks — a verdict in a
     tenth of a second, with the confidence shown honestly.</p>
     <div class="pills">
-      <span class="pill">🎯 {ACC:.1f}% held-out accuracy</span>
-      <span class="pill">⚡ ~0.1s per photo</span>
-      <span class="pill">🎥 Live realtime camera</span>
-      <span class="pill">📸 Photo · Video</span>
-      <span class="pill">👥 Multi-rider detection</span>
-      <span class="pill">🔍 Explainable heatmap</span>
-      <span class="pill">🧾 Violation evidence PDF</span>
-      <span class="pill">🌙 Night-mode enhancement</span>
-      <span class="pill">🛡️ Safety score</span>
+      <span class="pill">{ACC:.1f}% held-out accuracy</span>
+      <span class="pill">~0.1s per photo</span>
+      <span class="pill">Live camera</span>
+      <span class="pill">Photo and video analysis</span>
+      <span class="pill">Multi-rider detection</span>
+      <span class="pill">Explainable heatmap</span>
+      <span class="pill">Evidence report (PDF)</span>
+      <span class="pill">Night-mode enhancement</span>
+      <span class="pill">Safety score</span>
     </div>
   </div>
   <div class="hero-visual">
     <img src="data:image/jpeg;base64,{HERO_IMG}" alt="Rider wearing a helmet">
     <div class="scanline"></div>
-    <div class="hero-chip">✅ Helmet detected
+    <div class="hero-chip">Helmet detected
       <small>MobileNetV2 + SVM · calibrated confidence</small></div>
   </div>
 </div>
 <div class="stats">
-  <div class="card"><div class="icon">🛡️</div><div class="big">42%</div>
+  <div class="card"><div class="icon">WHO</div><div class="big">42%</div>
     <div class="small">lower risk of death with a helmet (WHO)</div></div>
-  <div class="card"><div class="icon">🧠</div><div class="big">69%</div>
+  <div class="card"><div class="icon">WHO</div><div class="big">69%</div>
     <div class="small">lower risk of head injury (WHO)</div></div>
-  <div class="card"><div class="icon">🎯</div><div class="big">{ACC:.1f}%</div>
+  <div class="card"><div class="icon">TEST</div><div class="big">{ACC:.1f}%</div>
     <div class="small">held-out accuracy on {METRICS['test_images']} unseen crops</div></div>
-  <div class="card"><div class="icon">🚨</div><div class="big">{RECALL:.1f}%</div>
+  <div class="card"><div class="icon">RECALL</div><div class="big">{RECALL:.1f}%</div>
     <div class="small">of no-helmet riders caught (recall)</div></div>
 </div>
 """, unsafe_allow_html=True)
 
 _missing_models = validate_models()
 if _missing_models:
-    st.error("⚠️ Model files missing: " + ", ".join(_missing_models)
+    st.error("Model files missing: " + ", ".join(_missing_models)
              + " — detection is unavailable until they are restored.")
 
 if "history" not in st.session_state:
@@ -388,15 +440,40 @@ def section(eyebrow, title, sub=""):
                 unsafe_allow_html=True)
 
 
+def voice_button(riders, alerts, key):
+    """Hindi/Telugu/English spoken alert via browser TTS.
+
+    Runs entirely in the judge's browser (speechSynthesis) — no
+    audio leaves the device, no server TTS dependency. Needs a
+    tap, which browsers require before speaking anyway.
+    """
+    lang = st.selectbox(
+        "Voice alert language",
+        ["English", "Hindi", "Telugu"], key=f"voice_lang_{key}")
+    text, code = voice_alert(lang, alert_kind_for(riders, alerts))
+    st.components.v1.html(f"""
+      <button onclick="speak()" style="background:#e8a33d;color:#1a1206;border:0;border-radius:10px;
+        padding:12px 22px;font-size:16px;font-weight:700;cursor:pointer;
+        width:100%">Play voice alert</button>
+      <script>
+      function speak() {{
+        const u = new SpeechSynthesisUtterance({json.dumps(text)});
+        u.lang = {json.dumps(code)}; u.rate = 0.95;
+        speechSynthesis.cancel(); speechSynthesis.speak(u);
+      }}
+      </script>""", height=58)
+    st.caption(f"“{text}”")
+
+
 def verdict_html(label, conf, secs, note):
     # Precision-first bars: No Helmet needs 85%, Helmet 65%.
     bar = NO_HELMET_MIN_CONF if label == "No Helmet" else UNCERTAIN_BELOW
     if conf < bar or label == "Needs Review":
-        css, icon, shown = "unsure", "⚠️", "Needs Review"
+        css, icon, shown = "unsure", "!", "Needs Review"
     elif label == "Helmet":
-        css, icon, shown = "safe", "✅", "Helmet"
+        css, icon, shown = "safe", "✓", "Helmet"
     else:
-        css, icon, shown = "danger", "🚨", "No Helmet"
+        css, icon, shown = "danger", "×", "No Helmet"
     return f"""
     <div class="verdict {css}">
       <div class="v-icon">{icon}</div>
@@ -404,7 +481,7 @@ def verdict_html(label, conf, secs, note):
       <div class="v-note">{note}</div>
       <div class="v-meta">
         <span class="v-chip">{conf:.1f}% confident</span>
-        <span class="v-chip">⚡ {secs:.2f}s</span>
+        <span class="v-chip">{secs:.2f}s</span>
       </div>
       <div class="conf-track" style="margin-top:18px">
         <div class="conf-fill" style="width:{conf:.1f}%"></div>
@@ -473,7 +550,7 @@ def show_verdict(name, img, source, key, location="", mode="auto"):
                              r["confidence"], annotated, location,
                              original=img)
     css = "danger" if danger_n else ("unsure" if review_n else "safe")
-    icon = "🚨" if danger_n else ("⚠️" if review_n else "✅")
+    icon = "×" if danger_n else ("!" if review_n else "✓")
     st.markdown(f"""
     <div class="verdict {css}">
       <div class="v-icon">{icon}</div>
@@ -483,27 +560,59 @@ def show_verdict(name, img, source, key, location="", mode="auto"):
       if danger_n else ("Yellow rider(s) need a clearer photo — "
       "not counted as violations." if review_n else
       "All detected riders are wearing helmets.")}</div>
-      <div class="v-meta"><span class="v-chip">⚡ {secs:.2f}s</span>
-      <span class="v-chip">👥 per-rider</span></div>
+      <div class="v-meta"><span class="v-chip">{secs:.2f}s</span>
+      <span class="v-chip">Per-rider analysis</span></div>
       <div class="conf-track" style="margin-top:18px">
         <div class="conf-fill" style="width:{helmet_n/max(total,1)*100:.0f}%">
         </div></div>
     </div>""", unsafe_allow_html=True)
+    alerts = scene_alerts(riders)
+    if alerts:
+        annotated = annotate_scene(annotated, alerts)
+        for alert in alerts:
+            st.warning(alert["message"])
     shown = privacy_blur(annotated) if st.session_state.get(
         "privacy_blur") else annotated
     st.image(cv2.cvtColor(shown, cv2.COLOR_BGR2RGB),
              use_container_width=True,
-             caption=f"{name} — 🟢 helmet · 🔴 no helmet · "
-                     "🟡 needs review")
+             caption=f"{name} — green: helmet · red: no helmet · "
+                     "yellow: needs review · purple: scene flag")
     st.dataframe([{"rider": r["index"], "verdict": r["state"],
-                   "confidence_%": round(r["confidence"], 1)}
+                   "confidence_%": round(r["confidence"], 1),
+                   "on_motorcycle": bool(r.get("on_motorcycle"))}
                   for r in riders], use_container_width=True)
+    voice_button(riders, alerts, key)
     return riders[0]["state"], riders[0]["confidence"]
 
 
-tab_photo, tab_cam, tab_video, tab_dash = st.tabs(
-    ["📸 Photo check", "🎥 Live camera", "🎬 Video check",
-     "📊 Impact dashboard"])
+tab_judge, tab_photo, tab_cam, tab_video, tab_dash = st.tabs(
+    ["Judge demo", "Photo check", "Live camera",
+     "Video check", "Impact dashboard"])
+
+with tab_judge:
+    section("One tap · 60 seconds", "Judge demo mode",
+            "Runs the full story on bundled samples: group riders, "
+            "responsible Needs Review and voice alert. "
+            "No upload needed.")
+    if st.button("Run judge demo", use_container_width=True,
+                 key="judge_demo_run"):
+        st.session_state.judge_demo = True
+    if st.session_state.get("judge_demo"):
+        st.markdown("**Step 1 — Group photo, per-rider verdicts**")
+        demo_img = cv2.imread(os.path.join(
+            BASE, "samples", "multi_riders.jpg"))
+        show_verdict("multi_riders.jpg", demo_img, "judge-demo",
+                     "judge1", "Miyapur signal, Hyderabad")
+        st.markdown("**Step 2 — No motorcycle in frame = "
+                    "Needs Review, never a false violation**")
+        demo_img2 = cv2.imread(os.path.join(
+            BASE, "samples", "multi_mixed.jpg"))
+        show_verdict("multi_mixed.jpg", demo_img2, "judge-demo",
+                     "judge2", "Miyapur signal, Hyderabad")
+        st.markdown("**Step 3 — What judges just saw:** per-rider "
+                    "boxes, triple-riding review flag, "
+                    "Hindi/Telugu/English voice alert, and "
+                    "evidence recorded in the dashboard tab.")
 
 with tab_photo:
     left, right = st.columns([1.05, 1], gap="large")
@@ -530,20 +639,20 @@ with tab_photo:
         st.caption("Blurry or tiny heads get a low-confidence warning, "
                    "not a fake sure answer.")
         location = st.text_input(
-            "📍 Checkpoint / location (goes on the evidence report)",
+            "Checkpoint / location (goes on the evidence report)",
             placeholder="e.g. Miyapur signal, Hyderabad",
             key="checkpoint_location")
         mode_label = st.radio(
-            "Photo type", ["🛣️ Road / group photo (auto per-rider)",
-                           "🔎 Close-up single head crop"],
+            "Photo type", ["Road / group photo (auto per-rider)",
+                           "Close-up single head crop"],
             key="photo_mode",
             help="Road mode never guesses from the whole photo if "
                  "no rider is found — it says Needs Review.")
         privacy = st.toggle(
-            "🕶️ Privacy blur (faces/plates on shown + evidence images)",
+            "Privacy blur (faces/plates on shown + evidence images)",
             value=False, key="privacy_blur")
         night_mode = st.toggle(
-            "🌙 Night / low-light enhancement",
+            "Night / low-light enhancement",
             value=False, key="night_mode",
             help="CLAHE + gamma lift before detection. Dark photos "
                  "are auto-detected and suggested below.")
@@ -558,23 +667,23 @@ with tab_photo:
     if chosen:
         images.append((os.path.basename(chosen), cv2.imread(chosen)))
     with right:
-        section("Step 2 · Result", "🔍 Verdict")
+        section("Step 2 · Result", "Verdict")
         if not images:
             st.markdown("""
             <div class="empty-verdict">
-              <div class="e-icon">🪖</div>
+              <div class="e-icon">HC</div>
               <div class="e-title">Waiting for a rider photo</div>
               <div class="e-sub">Upload a photo or tap a sample on the
               left. The verdict, confidence and heatmap appear here.</div>
               <div class="legend">
-                <span>🟢 Helmet</span><span>🔴 No helmet</span>
-                <span>🟡 Unsure</span>
+                <span>Green: Helmet</span><span>Red: No helmet</span>
+                <span>Yellow: Needs review</span>
               </div>
             </div>""", unsafe_allow_html=True)
         for i, (name, img) in enumerate(images):
             dark = is_low_light(img)
             if dark and not night_mode:
-                st.warning(f"🌙 {name} looks low-light "
+                st.warning(f"{name} looks low-light "
                            f"(brightness {brightness(img):.0f}/255). "
                            "Turn on Night-mode enhancement for a "
                            "fairer check.")
@@ -588,7 +697,7 @@ with tab_photo:
                 img = enhanced
             show_verdict(name, img, "photo", f"photo_{i}_{name}",
                          location=location,
-                         mode="closeup" if mode_label.startswith("🔎")
+                         mode="closeup" if mode_label.startswith("Close-up")
                          else "auto")
 
 with tab_cam:
@@ -596,7 +705,7 @@ with tab_cam:
             "Tap START, allow camera access, and point the "
             "<b>back camera</b> at riders. No photo to take: every "
             "rider is boxed live on the video — "
-            "🟢 green = helmet, 🔴 red = no helmet, with confidence "
+            "Green = helmet, red = no helmet, yellow = needs review, with confidence "
             "and a live count banner. A verdict appears only after "
             "the same rider is confirmed across frames, so objects "
             "are not misread as riders. Stable HD (1280×720) is "
@@ -605,12 +714,12 @@ with tab_cam:
             "background.")
     if WEBRTC_AVAILABLE:
         cam_choice = st.radio(
-            "Camera", ["📷 Back camera (default)", "🤳 Front camera"],
+            "Camera", ["Back camera (default)", "Front camera"],
             horizontal=True, key="live_cam_choice",
             help="Back camera opens by default on phones "
                  "(facingMode: environment). Laptops with only a "
                  "front camera fall back to it automatically.")
-        facing = "environment" if cam_choice.startswith("📷") else "user"
+        facing = "environment" if cam_choice.startswith("Back") else "user"
         quality = st.radio(
             "Video quality", list(QUALITY_PROFILES),
             index=list(QUALITY_PROFILES).index(DEFAULT_QUALITY),
@@ -658,7 +767,7 @@ with tab_cam:
         if ctx.state.playing and ctx.video_processor:
             stats = ctx.video_processor.stats
             st.caption(
-                f"🔴 LIVE — {stats['riders']} rider(s) in frame · "
+                f"LIVE — {stats['riders']} rider(s) in frame · "
                 f"{stats['helmet']} helmet · "
                 f"{stats['no_helmet']} no helmet · "
                 f"{stats['inferences']} detection passes so far. "
@@ -670,7 +779,7 @@ with tab_cam:
     else:
         st.warning("Live streaming component unavailable in this "
                    "environment — use the snapshot check below.")
-    with st.expander("📸 Snapshot check (backup if live stream "
+    with st.expander("Snapshot check (backup if live stream "
                      "cannot connect on your network)"):
         st.caption("Some networks block WebRTC video (a TURN server "
                    "would be needed). This backup takes one photo "
@@ -687,11 +796,11 @@ with tab_video:
             "Upload a short clip (MP4/MOV/AVI, max 100 MB). Every "
             "rider is detected per frame, tracked with a persistent "
             "ID, and violations are deduped — one event per rider, "
-            "timestamped. 🟢 helmet · 🔴 no helmet · 🟡 needs review.")
+            "timestamped. Green: helmet · red: no helmet · yellow: needs review.")
     video = st.file_uploader("Upload a video",
                              type=["mp4", "mov", "avi", "mkv"])
     n_frames = st.slider("Frames to check", 4, 60, 24)
-    if video is not None and st.button("▶ Check video",
+    if video is not None and st.button("Check video",
                                        use_container_width=True):
         tmp_path = None
         try:
@@ -714,7 +823,7 @@ with tab_video:
                 "unsure" if stats["needs_review"] else "safe")
             st.markdown(f"""
             <div class="verdict {css}">
-              <div class="v-icon">🎬</div>
+              <div class="v-icon">▶</div>
               <div class="v-label">{stats['unique_riders']} unique
               rider(s) · {stats['helmet']} helmet ·
               {stats['no_helmet']} no helmet ·
@@ -736,7 +845,7 @@ with tab_video:
                     annotated_bytes = fh.read()
                 st.video(annotated_bytes)
                 st.download_button(
-                    "⬇️ Annotated video (MP4)", annotated_bytes,
+                    "Annotated video (MP4)", annotated_bytes,
                     "helmetcheck_annotated.mp4", "video/mp4",
                     use_container_width=True)
                 os.unlink(result["annotated_path"])
@@ -762,7 +871,7 @@ with tab_dash:
     if not hist_all:
         st.markdown("""
         <div class="empty-verdict">
-          <div class="e-icon">📊</div>
+          <div class="e-icon">—</div>
           <div class="e-title">No checks yet this session</div>
           <div class="e-sub">Check a photo, camera shot or video and
           compliance, trends, filters and exports appear here.</div>
@@ -784,16 +893,16 @@ with tab_dash:
         c = dash_counts(hist)
         st.markdown(f"""
         <div class="stats">
-          <div class="card"><div class="icon">🏍️</div>
+          <div class="card"><div class="icon">RIDERS</div>
             <div class="big">{c['total']}</div>
             <div class="small">riders checked</div></div>
-          <div class="card"><div class="icon">✅</div>
+          <div class="card"><div class="icon">HELMET</div>
             <div class="big">{c['helmet']}</div>
             <div class="small">with helmet</div></div>
-          <div class="card"><div class="icon">🚨</div>
+          <div class="card"><div class="icon">RECALL</div>
             <div class="big">{c['no_helmet']}</div>
             <div class="small">no helmet flagged</div></div>
-          <div class="card"><div class="icon">⚠️</div>
+          <div class="card"><div class="icon">REVIEW</div>
             <div class="big">{c['needs_review']}</div>
             <div class="small">needs review (not violations)</div></div>
         </div>""", unsafe_allow_html=True)
@@ -801,7 +910,7 @@ with tab_dash:
         if score["score"] is not None:
             st.markdown(f"""
             <div class="verdict {'safe' if score['score'] >= 70 else 'danger'}">
-              <div class="v-icon">🛡️</div>
+              <div class="v-icon">✓</div>
               <div class="v-label">Safety score {score['score']}/100 ·
               Grade {score['grade']}</div>
               <div class="v-note">{score['label']} — experimental
@@ -814,30 +923,30 @@ with tab_dash:
             </div>""", unsafe_allow_html=True)
         ch1, ch2 = st.columns(2)
         with ch1:
-            st.caption("📈 Compliance % by hour")
+            st.caption("Compliance % by hour")
             by_hour = compliance_by_hour(hist)
             if by_hour:
                 st.bar_chart(by_hour)
-            st.caption("🎯 Confidence distribution")
+            st.caption("Confidence distribution")
             st.bar_chart(confidence_histogram(hist))
         with ch2:
-            st.caption("🚨 Violations by day")
+            st.caption("Violations by day")
             by_day = violations_by_day(hist)
             if by_day:
                 st.bar_chart(by_day)
-            st.caption("📍 Checkpoint comparison")
+            st.caption("Checkpoint comparison")
             st.dataframe(
                 [{"checkpoint": k, **v} for k, v in
                  checkpoint_comparison(hist).items()],
                 use_container_width=True)
-        st.caption(f"🧾 {len(st.session_state.evidence)} evidence "
+        st.caption(f"{len(st.session_state.evidence)} evidence "
                    f"event(s) · model {MODEL_VERSION}")
         if hist:
             st.dataframe(hist, use_container_width=True)
         loc = st.session_state.get("checkpoint_location", "")
         d1, d2, d3, d4 = st.columns(4)
         d1.download_button(
-            "🧾 Evidence PDF",
+            "Evidence PDF",
             make_evidence_pdf(st.session_state.evidence, hist, loc),
             "helmetcheck_evidence_report.pdf", "application/pdf",
             use_container_width=True)
@@ -845,20 +954,20 @@ with tab_dash:
         if hist:
             writer = csv.DictWriter(buf, fieldnames=list(hist[0].keys()))
             writer.writeheader(); writer.writerows(hist)
-        d2.download_button("⬇️ Session CSV", buf.getvalue(),
+        d2.download_button("Session CSV", buf.getvalue(),
                            "helmetcheck_report.csv", "text/csv",
                            use_container_width=True)
         d3.download_button(
-            "🧾 Evidence JSON",
+            "Evidence JSON",
             events_to_json(st.session_state.evidence),
             "helmetcheck_evidence.json", "application/json",
             use_container_width=True)
         d4.download_button(
-            "📲 Share card PNG", make_share_card(hist, loc),
+            "Share card PNG", make_share_card(hist, loc),
             "helmetcheck_safety_report.png", "image/png",
             use_container_width=True)
         st.download_button(
-            "🧾 Evidence CSV (IDs + hashes)",
+            "Evidence CSV (IDs + hashes)",
             events_to_csv(st.session_state.evidence),
             "helmetcheck_evidence.csv", "text/csv",
             use_container_width=True)
@@ -871,16 +980,16 @@ st.markdown("""
   method as a production image classifier, small enough to run anywhere.</div>
 </div>
 <div class="steps">
-  <div class="step"><div class="num">1</div><h4>👥 Find every rider</h4>
+  <div class="step"><div class="num">1</div><h4>Find every rider</h4>
     <p>YOLO11n (960px) + YOLO11s (640px) person-detection ensemble + YuNet face detection locate each
     head — face-only misses helmeted riders, so we use both.</p></div>
-  <div class="step"><div class="num">2</div><h4>🧠 MobileNetV2 features</h4>
+  <div class="step"><div class="num">2</div><h4>MobileNetV2 features</h4>
     <p>Pretrained on ImageNet and frozen. We take its 1280 pooled
     features — no giant model to retrain.</p></div>
-  <div class="step"><div class="num">3</div><h4>🎯 SVM classifier</h4>
+  <div class="step"><div class="num">3</div><h4>SVM classifier</h4>
     <p>A class-balanced SVM on those features, with threshold and
     confidence calibration chosen by cross-validation.</p></div>
-  <div class="step"><div class="num">4</div><h4>🔍 Occlusion heatmap</h4>
+  <div class="step"><div class="num">4</div><h4>Occlusion heatmap</h4>
     <p>Cover one patch at a time; bright areas changed the decision
     most — so judges can see <i>why</i>.</p></div>
 </div>
@@ -896,6 +1005,6 @@ st.markdown(f"""
   head separately (81.0% of annotated heads found in held-out group
   photos, 93.3% classified correctly). Three states: Helmet / No Helmet / Needs Review — uncertain is never a violation. Evidence events carry IDs + SHA-256 hashes for human review.<br>
   Dataset: Hugging Face harijawahar/Helmet_Detection (Roboflow export) ·
-  Helmets cut death risk by 42% (WHO) — wear one. 🪖
+  Helmets cut death risk by 42% (WHO).
 </div>
 """, unsafe_allow_html=True)
