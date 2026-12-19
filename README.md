@@ -96,15 +96,22 @@ Single-rider accuracy stays **95.4%** as before.
    augmentation-trained variants, and flip test-time augmentation.
 3. **Calibrated confidence + uncertainty band** — below 65% confidence
    the app asks for a clearer photo instead of faking a sure answer.
-4. **Live camera tab (v5, realtime)** — WebRTC stream
-   (`streamlit-webrtc`), **back camera by default**
-   (`facingMode: environment`; front camera selectable, laptops
-   fall back automatically). Every rider is boxed live on the
-   video — green = helmet, red = no helmet — with confidence and
-   a live count banner. No shutter/photo step. The full pipeline
-   takes ~0.8 s/frame on CPU, so inference runs in a background
-   thread on the freshest frame (frame skipping) while the video
-   plays smoothly; boxes refresh ~1×/second. A snapshot check is
+4. **Live camera tab (v5, realtime; hardened after phone
+   testing)** — WebRTC stream (`streamlit-webrtc`), **HD/FHD
+   back camera by default** (`facingMode: environment`,
+   1920×1080 ideal; front camera selectable, laptops fall back
+   automatically). Every rider is boxed live on the video —
+   green = helmet, red = no helmet — with confidence and a live
+   count banner. No shutter/photo step. Live uses a strict,
+   fast profile (single YOLO11n pass, high person/face gates,
+   plausibility + person/face corroboration) instead of the
+   photo ensemble, plus **temporal confirmation**: the same
+   rider must be seen consistently across detection passes
+   before any verdict is shown, so objects are not misread as
+   riders. Inference runs in a background thread on the
+   freshest frame (frame skipping, adaptive input size) while
+   the video plays smoothly — measured ~4 detection passes/sec
+   in the simulated-stream test (was ~1). A snapshot check is
    kept as backup for networks that block WebRTC (some need a
    TURN relay — set `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`
    in Streamlit secrets and it is used automatically).

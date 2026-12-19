@@ -28,8 +28,9 @@ Open Live camera tab, tap START (back camera opens by default),
 point at a rider / helmet.
 "And this is live — no photo needed. The back camera streams, and
 every rider is boxed on the video itself, green for helmet, red
-for no helmet, updating about once a second while the video stays
-smooth."
+for no helmet. A verdict appears only after the same rider is
+confirmed across frames, so objects are not misread as riders,
+and the video stays smooth."
 
 **1:45–1:55 Evidence + safety score (the winning part)**
 Open Impact dashboard tab.
@@ -65,10 +66,13 @@ safer roads. Thank you."
   boxes are merged, de-duplicated, and each crop goes through the
   same 95.4% classifier. No rider found, it falls back to the
   single-rider verdict."
-- Live how? "WebRTC streams the back camera by default. Inference
-  takes about 0.8 seconds a frame on CPU, so it runs in a
-  background thread on the freshest frame — frame skipping — while
-  the video plays smoothly and boxes refresh about once a second."
+- Live how? "WebRTC streams the HD back camera by default. Live
+  uses a strict fast detector profile plus temporal confirmation —
+  the same rider must be seen consistently across frames before a
+  verdict shows, so chairs and doors do not become riders.
+  Inference runs in a background thread on the freshest frame,
+  frame skipping, about four detection passes a second in our
+  simulated-stream test, while the video stays smooth."
 - Live fails on some network? "Some networks block WebRTC without
   a TURN relay; the app supports TURN via secrets and keeps a
   snapshot backup check in the same tab."

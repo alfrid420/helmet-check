@@ -543,8 +543,11 @@ with tab_cam:
             "<b>back camera</b> at riders. No photo to take: every "
             "rider is boxed live on the video — "
             "🟢 green = helmet, 🔴 red = no helmet, with confidence "
-            "and a live count banner. Video stays smooth; detection "
-            "refreshes about once a second on CPU.")
+            "and a live count banner. A verdict appears only after "
+            "the same rider is confirmed across frames, so objects "
+            "are not misread as riders. HD back camera is requested; "
+            "video stays smooth while detection runs in the "
+            "background.")
     if WEBRTC_AVAILABLE:
         cam_choice = st.radio(
             "Camera", ["📷 Back camera (default)", "🤳 Front camera"],
@@ -580,8 +583,11 @@ with tab_cam:
                     # Back camera by default (phones); "ideal" so a
                     # laptop with only a front camera still works.
                     "facingMode": {"ideal": facing},
-                    "width": {"ideal": 1280},
-                    "height": {"ideal": 720},
+                    # HD/FHD back camera: inference downscales
+                    # its own copy, display keeps full quality.
+                    "width": {"ideal": 1920, "min": 1280},
+                    "height": {"ideal": 1080, "min": 720},
+                    "aspectRatio": {"ideal": 1.7777777778},
                     "frameRate": {"ideal": 30, "max": 30},
                 },
                 "audio": False,
