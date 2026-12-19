@@ -11,6 +11,12 @@ impact dashboard, and a downloadable session report (CSV).
 
 ![HelmetCheck verdict](screenshots_verdict.png)
 
+Premium dark UI, fully responsive — desktop and mobile:
+
+![HelmetCheck home](screenshots_home.png)
+
+![HelmetCheck mobile](screenshots_mobile.png)
+
 ## Why it matters
 - Wearing a helmet reduces the risk of **death by 42%** and **head injury by 69%** (WHO).
 - Manual checking at every signal does not scale. A camera + model can flag
