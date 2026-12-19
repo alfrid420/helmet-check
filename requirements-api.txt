@@ -1,0 +1,10 @@
+# HelmetCheck API (api.py) -- lightweight, no Streamlit/WebRTC.
+# Run: uvicorn api:app --host 127.0.0.1 --port 8000
+# Demo-only service: no auth. See ARCHITECTURE.md before deploying.
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+# Base inference deps (same models as the Streamlit app; ONNX via
+# OpenCV DNN, SVM exported to NumPy -- no TensorFlow/scikit-learn).
+opencv-python-headless
+numpy

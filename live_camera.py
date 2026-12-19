@@ -34,6 +34,7 @@ import cv2
 import numpy as np
 from streamlit_webrtc import VideoProcessorBase
 
+from core import STATE_COLOURS_BGR, logger
 from multi_rider import check_multi, summarise
 
 # Adaptive inference: YOLO input sizes, fastest acceptable first.
@@ -131,6 +132,11 @@ class RiderTracker:
             for label in ("Helmet", "No Helmet"):
                 if list(track["votes"]).count(label) >= CONFIRM_VOTES:
                     track["label"] = label
+            # Persistently uncertain rider: show yellow Needs
+            # Review instead of hiding or guessing a verdict.
+            if (not track["label"] and track["hits"] >= 3
+                    and list(track["votes"]).count("Unsure") >= 2):
+                track["label"] = "Needs Review"
         if vote == track["label"]:
             conf = rider["confidence"]
             track["confidence"] = (conf if not track["confidence"]
@@ -148,6 +154,7 @@ class RiderTracker:
                 continue
             out.append({"box": [int(v) for v in track["box"]],
                         "label": track["label"],
+                        "state": track["label"],
                         "confidence": track["confidence"],
                         "frame_shape": track["frame_shape"],
                         "track_id": track["id"]})
@@ -166,9 +173,9 @@ def draw_live_overlay(img_bgr, riders, infer_fps=None, video_fps=None,
     font = max(0.55, min(1.1, w / 1100))
     thickness = max(2, int(font * 3))
     if riders:
-        total, helmet_n, danger_n = summarise(riders)
+        total, helmet_n, danger_n, review_n = summarise(riders)
         banner = (f"LIVE  {total} rider(s)  |  {helmet_n} helmet  |  "
-                  f"{danger_n} NO HELMET")
+                  f"{danger_n} NO HELMET  |  {review_n} review")
         bg = (30, 30, 180) if danger_n else (30, 120, 40)
     elif confirming:
         banner = "LIVE  confirming rider... hold steady"
@@ -192,9 +199,9 @@ def draw_live_overlay(img_bgr, riders, infer_fps=None, video_fps=None,
         x, y = int(x * sx), int(y * sy)
         bw, bh = int(bw * sx), int(bh * sy)
         label, conf = rider["label"], rider["confidence"]
-        colour = (60, 200, 60) if label == "Helmet" else (40, 40, 230)
+        colour = STATE_COLOURS_BGR.get(label, (0, 200, 230))
         cv2.rectangle(out, (x, y), (x + bw, y + bh), colour, thickness)
-        text = f"#{i} {label} {conf:.0f}%"
+        text = f"#{rider.get('track_id', i)} {label} {conf:.0f}%"
         (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX,
                                       font, thickness)
         ty = y + th + 14 if y < th + 80 else y
@@ -228,7 +235,8 @@ class LiveHelmetProcessor(VideoProcessorBase):
         self._infer_ready = threading.Event()
         self._infer_ready.set()
         self.stats = {"frames": 0, "inferences": 0, "riders": 0,
-                      "helmet": 0, "no_helmet": 0, "tentative": 0,
+                      "helmet": 0, "no_helmet": 0, "needs_review": 0,
+                      "tentative": 0, "errors": 0,
                       "infer_ms": 0, "infer_size": self._infer_size}
 
     # -- background inference -------------------------------------
@@ -271,11 +279,14 @@ class LiveHelmetProcessor(VideoProcessorBase):
                                         live_size=self._infer_size,
                                         annotate=False)
             except Exception:
+                logger.exception("live inference failed")
+                with self._lock:
+                    self.stats["errors"] = self.stats.get("errors", 0) + 1
                 riders = []
             elapsed = time.time() - start
             self._adapt_size(elapsed)
             confirmed = self._tracker.update(riders, small.shape)
-            total, helmet_n, danger_n = summarise(confirmed)
+            total, helmet_n, danger_n, review_n = summarise(confirmed)
             with self._lock:
                 self._riders = confirmed
                 self._confirming = self._tracker.tentative > 0
@@ -288,6 +299,7 @@ class LiveHelmetProcessor(VideoProcessorBase):
                 self.stats.update(
                     inferences=self.stats["inferences"] + 1,
                     riders=total, helmet=helmet_n, no_helmet=danger_n,
+                    needs_review=review_n,
                     tentative=self._tracker.tentative,
                     infer_ms=int(elapsed * 1000),
                     infer_size=self._infer_size)

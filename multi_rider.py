@@ -31,6 +31,7 @@ import threading
 import cv2
 import numpy as np
 
+from core import STATE_COLOURS_BGR, classify_state, logger
 from predict import predict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -311,6 +312,7 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
                     label, conf = alt_label, alt_conf
                     rider["box"] = alt
             rider.update(label=label, confidence=conf, index=i,
+                         state=classify_state(label, conf),
                          unsure=conf < LIVE_CLASSIFY_MIN_CONF)
         return riders, img_bgr
     annotated = img_bgr.copy()
@@ -321,10 +323,11 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
         x, y, w, h = rider["box"]
         crop = img_bgr[y:y + h, x:x + w]
         label, conf = predict(crop)
-        rider.update(label=label, confidence=conf, index=i)
-        colour = (60, 200, 60) if label == "Helmet" else (40, 40, 230)
+        state = classify_state(label, conf)
+        rider.update(label=label, confidence=conf, index=i, state=state)
+        colour = STATE_COLOURS_BGR[state]
         cv2.rectangle(annotated, (x, y), (x + w, y + h), colour, thickness)
-        text = f"#{i} {label} {conf:.0f}%"
+        text = f"#{i} {state} {conf:.0f}%"
         (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX,
                                       font_scale, thickness)
         ty = max(th + 8, y)
@@ -337,6 +340,14 @@ def check_multi(img_bgr, live=False, live_size=640, annotate=True):
 
 
 def summarise(riders):
-    """(total, helmet_count, no_helmet_count) for UI + dashboard."""
-    helmet = sum(r["label"] == "Helmet" for r in riders)
-    return len(riders), helmet, len(riders) - helmet
+    """(total, helmet, no_helmet, needs_review).
+
+    Uncertain riders are Needs Review -- never counted as violations.
+    """
+    def state(r):
+        return r.get("state") or classify_state(
+            r.get("label"), r.get("confidence", 0))
+    helmet = sum(state(r) == "Helmet" for r in riders)
+    danger = sum(state(r) == "No Helmet" for r in riders)
+    review = len(riders) - helmet - danger
+    return len(riders), helmet, danger, review

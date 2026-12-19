@@ -11,7 +11,7 @@ Open app. Tap Sample 1 (helmet).
 and it answers in a fraction of a second on CPU, no GPU."
 
 **0:40–1:05 No-helmet photo + heatmap**
-Tap Sample 2 (no helmet), tick "Why? Show heatmap".
+Tap Sample 2 (no helmet). For heatmap: switch Photo type to Close-up, tap Sample 2 again, tick "Why? Show heatmap".
 "Now a rider without a helmet — red alert. And this heatmap proves the
 model is not guessing: we cover one patch at a time, and the bright
 area is the head. The model looks at the right place."
@@ -88,3 +88,16 @@ safer roads. Thank you."
   auto-detects dark photos by brightness and suggests it. Full
   night training data is future work — enhancement is honest help,
   not a fake claim."
+
+
+## v7 judge lines (use these)
+- "Three states: Helmet, No Helmet, Needs Review. Uncertain is
+  never counted as a violation — responsible AI."
+- "No rider detected means Needs Review. We never guess from the
+  whole group photo."
+- "Video tracks each rider with an ID; one deduped event per
+  violating rider, timestamped."
+- "Every evidence event has an ID and SHA-256 hashes, model
+  version and human-review status. No automatic challan."
+- "Tests run in CI; performance numbers are measured, in
+  PERFORMANCE.md."

@@ -14,9 +14,13 @@ import os
 
 import numpy as np
 
+from core import MODEL_VERSION, classify_state, logger, validate_models
 from features import extract
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+_missing = validate_models()
+if _missing:
+    logger.error("missing model files: %s", _missing)
 _head = np.load(os.path.join(BASE, "model", "head.npz"))
 
 # Below this confidence the app asks for a clearer photo instead of
@@ -40,5 +44,11 @@ def predict(img_bgr):
     p = prob_helmet(img_bgr)
     threshold = float(_head["prob_threshold"])
     if p >= threshold:
-        return "Helmet", float(p * 100)
-    return "No Helmet", float((1 - p) * 100)
+        return "Helmet", float(min(p * 100, 99.9))
+    return "No Helmet", float(min((1 - p) * 100, 99.9))
+
+
+def predict_state(img_bgr):
+    """(state, confidence) with Needs Review below the honest band."""
+    label, conf = predict(img_bgr)
+    return classify_state(label, conf, UNCERTAIN_BELOW), conf

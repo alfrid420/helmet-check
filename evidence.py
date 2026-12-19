@@ -61,10 +61,14 @@ def safety_score(history):
     total = len(history)
     if total == 0:
         return {"score": None, "grade": "—", "label": "No checks yet",
-                "compliance": None, "violations": 0, "total": 0}
+                "compliance": None, "violations": 0, "uncertain": 0, "total": 0}
     helmet = sum(h["verdict"] == "Helmet" for h in history)
-    violations = total - helmet
-    compliance = helmet / total * 100
+    violations = sum(h["verdict"] == "No Helmet" for h in history)
+    uncertain = total - helmet - violations
+    decided = helmet + violations
+    # Compliance is over DECIDED riders only; Needs Review is not
+    # a violation and must not drag the score down.
+    compliance = helmet / decided * 100 if decided else 0
     score = max(0, round(compliance - min(20, violations * 2)))
     grade, label = (
         ("A+", "Excellent — model checkpoint") if score >= 95 else
@@ -75,7 +79,8 @@ def safety_score(history):
         ("E", "Critical — immediate action"))
     return {"score": score, "grade": grade, "label": label,
             "compliance": round(compliance, 1),
-            "violations": violations, "total": total}
+            "violations": violations, "uncertain": uncertain,
+            "total": total}
 
 
 # ------------------------------------------------------------------
@@ -167,19 +172,27 @@ def make_evidence_pdf(evidence, history, location=""):
                 f"{ev['timestamp']}  ·  {ev.get('location') or location or 'Location not specified'}")
         y = 210
         rows = [("Verdict", ev["verdict"]),
+                ("Event ID", str(ev.get("event_id", "—"))),
                 ("Model confidence", f"{ev['confidence_%']}%"),
+                ("Model version", str(ev.get("model_version", "—"))[:44]),
+                ("Review status", str(ev.get("review_status",
+                                          "pending_human_review"))),
                 ("Source", ev["source"]),
                 ("File / rider", str(ev["file"])),
-                ("Timestamp", ev["timestamp"])]
+                ("Timestamp", f"{ev['timestamp']} {ev.get('timezone','')}"),
+                ("Original SHA-256",
+                 str(ev.get("original_sha256") or "—")[:32] + "…"),
+                ("Annotated SHA-256",
+                 str(ev.get("annotated_sha256") or "—")[:32] + "…")]
         for k, v in rows:
             d.text((60, y), k, font=_font(34), fill=MUTED)
-            d.text((480, y), v, font=_font(34, True),
+            d.text((480, y), v, font=_font(30, True),
                    fill=RED if k == "Verdict" else WHITE)
-            y += 62
-        y += 20
+            y += 52
+        y += 14
         try:
             photo = Image.open(io.BytesIO(ev["image_jpeg"])).convert("RGB")
-            photo.thumbnail((1120, 1050))
+            photo.thumbnail((1120, 760))
             img.paste(photo, ((1240 - photo.width) // 2, y))
             y += photo.height + 30
         except Exception:

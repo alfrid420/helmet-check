@@ -13,6 +13,35 @@ separately, with green/red boxes and a rider count. Plus a heatmap
 showing which part of the photo the model looked at, an impact
 dashboard, and a downloadable session report (CSV).
 
+
+## v7 upgrade — reliability & responsible AI
+- **Three states everywhere:** 🟢 Helmet · 🔴 No Helmet · 🟡 Needs
+  Review. Low-confidence riders are Needs Review — never counted as
+  violations, excluded from compliance/safety-score denominators.
+- **No unsafe fallback:** if no rider is detected in a road/group
+  photo the answer is Needs Review, not a whole-photo guess.
+  Close-up mode exists explicitly for single head crops.
+- **Video:** per-rider detection + persistent track IDs + deduped
+  timestamped violation events + annotated MP4 playback/download.
+- **Evidence events:** unique ID, SHA-256 of original + annotated
+  images, timestamp+timezone, checkpoint, model version, human
+  review status + audit history; PDF/CSV/JSON exports. AI evidence
+  only — never an automatic challan.
+- **Dashboard:** source/checkpoint/state filters, compliance by
+  hour, violations by day, checkpoint comparison, confidence
+  distribution. Safety score is experimental; formula shown in UI.
+- **Hardening:** 10 MB photo / 100 MB video limits, corrupted-file
+  handling, model-file validation, structured logging, privacy
+  blur toggle (faces; experimental plate-region heuristic).
+- **Tests + CI:** `pytest -q` (see `tests/`), GitHub Actions in
+  `.github/workflows/tests.yml`. Performance: `PERFORMANCE.md`
+  (regenerate with `python benchmark.py`).
+- **Optional API:** `pip install -r requirements-api.txt` then
+  `uvicorn api:app --host 127.0.0.1 --port 8000` (`/health`,
+  `/predict`). Demo-only, no auth — see `ARCHITECTURE.md`.
+- Architecture diagram: `ARCHITECTURE.md` · Pitch: `PITCH.md` ·
+  Plan/audit: `UPGRADE_PLAN.md`.
+
 **Winning-impact features (v6):**
 - 🧾 **Violation evidence report (PDF)** — every flagged no-helmet
   rider is captured with timestamp, checkpoint/location, confidence
@@ -76,7 +105,7 @@ the face. So v3 combines two lightweight CPU detectors:
    expanded upward to include where a helmet would sit.
 Boxes are merged/de-duplicated, each head crop is classified by the
 95.4% model, and the app draws green/red boxes with confidence and
-counts riders. No rider found → falls back to single-rider verdict.
+counts riders. No rider found → Needs Review (v7: never a whole-photo guess).
 
 **Honest multi-rider evaluation** (`eval_multi.py`, held-out
 valid+test group photos, 86 images, 311 annotated heads):
