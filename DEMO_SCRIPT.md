@@ -47,7 +47,7 @@ safer roads. Thank you."
 - Heatmap type? "Occlusion heatmap — patch covering, simple and honest."
 - Edge cases? "Blurry or tiny heads get a low-confidence warning, and
   batch upload, camera and video are all in the same app."
-- Multi-rider how? "YOLO11n finds people, YuNet finds faces; head
+- Multi-rider how? "YOLO11n and YOLO11s ensemble finds people, YuNet finds faces; head
   boxes are merged, de-duplicated, and each crop goes through the
   same 95.4% classifier. No rider found, it falls back to the
   single-rider verdict."

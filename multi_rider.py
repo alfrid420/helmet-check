@@ -4,8 +4,11 @@ Why two detectors? A face detector alone misses most helmeted riders
 (the helmet covers the face -- measured on this dataset, see README).
 So HelmetCheck v3 combines:
 
-1. YOLO11n (Ultralytics, COCO-pretrained, ONNX, CPU) person detection.
-   The head region is the top-centre square of each person box.
+1. YOLO11 person detection ensemble (Ultralytics, COCO-pretrained,
+   ONNX, CPU): YOLO11n at 960px (catches small/distant riders) +
+   YOLO11s at 640px (stronger detector). The head region is the
+   top-centre square of each person box. This ensemble lifted
+   held-out multi-rider recall from 71.7% to 81.0% (eval_multi.py).
 2. YuNet face detection (OpenCV Zoo, ONNX, 228 KB). Each face box is
    expanded upward to include where a helmet would sit.
 
@@ -15,8 +18,9 @@ each crop is classified by the existing 95.4% MobileNetV2+SVM model
 single-rider whole-photo verdict.
 
 Model sources (documented for judges):
-- model/yolo11n.onnx -- Ultralytics YOLO11n official ONNX export,
-  https://github.com/ultralytics/assets (AGPL-3.0)
+- model/yolo11n.onnx / model/yolo11s_fp16.onnx -- Ultralytics YOLO11
+  ONNX exports, https://github.com/ultralytics/assets (AGPL-3.0);
+  yolo11s via Hugging Face mirror Kalray/yolo11
 - model/face_detection_yunet_2023mar.onnx -- OpenCV Zoo YuNet,
   https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
   (MIT)
@@ -30,13 +34,15 @@ from predict import predict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 YOLO_ONNX = os.path.join(BASE, "model", "yolo11n.onnx")
+YOLO_S_ONNX = os.path.join(BASE, "model", "yolo11s_fp16.onnx")
 YUNET_ONNX = os.path.join(BASE, "model", "face_detection_yunet_2023mar.onnx")
 
-PERSON_CONF = 0.30
-FACE_CONF = 0.55
-MAX_RIDERS = 12
+PERSON_CONF = 0.20
+FACE_CONF = 0.45
+MAX_RIDERS = 20
 
 _yolo = None
+_yolo_s = None
 _face = None
 
 
@@ -45,6 +51,13 @@ def _get_yolo():
     if _yolo is None:
         _yolo = cv2.dnn.readNetFromONNX(YOLO_ONNX)
     return _yolo
+
+
+def _get_yolo_s():
+    global _yolo_s
+    if _yolo_s is None:
+        _yolo_s = cv2.dnn.readNetFromONNX(YOLO_S_ONNX)
+    return _yolo_s
 
 
 def _get_face():
@@ -72,16 +85,16 @@ def _iou(a, b):
     return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9)
 
 
-def person_boxes(img_bgr):
-    """YOLO11n person boxes [(x, y, w, h, score)], letterboxed input."""
+def person_boxes(img_bgr, net=None, size=960):
+    """YOLO person boxes [(x, y, w, h, score)], letterboxed input."""
     h, w = img_bgr.shape[:2]
-    scale = min(640 / w, 640 / h)
+    scale = min(size / w, size / h)
     nw, nh = int(w * scale), int(h * scale)
-    canvas = np.full((640, 640, 3), 114, np.uint8)
-    top, left = (640 - nh) // 2, (640 - nw) // 2
+    canvas = np.full((size, size, 3), 114, np.uint8)
+    top, left = (size - nh) // 2, (size - nw) // 2
     canvas[top:top + nh, left:left + nw] = cv2.resize(img_bgr, (nw, nh))
-    net = _get_yolo()
-    net.setInput(cv2.dnn.blobFromImage(canvas, 1 / 255, (640, 640),
+    net = net or _get_yolo()
+    net.setInput(cv2.dnn.blobFromImage(canvas, 1 / 255, (size, size),
                                        swapRB=True, crop=False))
     out = net.forward()[0].T  # 8400 x 84, class 0 = person
     boxes, scores = [], []
@@ -133,7 +146,10 @@ def detect_riders(img_bgr):
     """
     h, w = img_bgr.shape[:2]
     candidates = []
-    for box in person_boxes(img_bgr):
+    # Ensemble: nano at 960px + small at 640px, merged below.
+    ensemble = (person_boxes(img_bgr, _get_yolo(), 960)
+                + person_boxes(img_bgr, _get_yolo_s(), 640))
+    for box in ensemble:
         head = _clip(head_from_person(box), w, h)
         if head:
             candidates.append({"box": head, "source": "person",

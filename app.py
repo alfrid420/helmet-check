@@ -605,7 +605,7 @@ st.markdown("""
 </div>
 <div class="steps">
   <div class="step"><div class="num">1</div><h4>👥 Find every rider</h4>
-    <p>YOLO11n person detection + YuNet face detection locate each
+    <p>YOLO11n (960px) + YOLO11s (640px) person-detection ensemble + YuNet face detection locate each
     head — face-only misses helmeted riders, so we use both.</p></div>
   <div class="step"><div class="num">2</div><h4>🧠 MobileNetV2 features</h4>
     <p>Pretrained on ImageNet and frozen. We take its 1280 pooled
@@ -626,8 +626,8 @@ st.markdown(f"""
   {METRICS['test_balanced_accuracy']*100:.1f}% balanced accuracy ·
   AUC {METRICS['test_auc']:.3f} on {METRICS['test_images']} crops<br>
   Multi-rider: finds each rider in a group photo and checks every
-  head separately (71.7% of annotated heads found in held-out group
-  photos, 91.0% classified correctly). Next: number-plate reading.<br>
+  head separately (81.0% of annotated heads found in held-out group
+  photos, 93.3% classified correctly). Next: number-plate reading.<br>
   Dataset: Hugging Face harijawahar/Helmet_Detection (Roboflow export) ·
   Helmets cut death risk by 42% (WHO) — wear one. 🪖
 </div>
