@@ -1,11 +1,19 @@
 {
-  "test_accuracy": 0.9091,
+  "version": "v2 pooled-features SVM",
+  "test_accuracy": 0.9537,
+  "test_balanced_accuracy": 0.9572,
+  "test_auc": 0.9878,
   "test_images": 583,
-  "train_crops_with_flip": 2584,
+  "helmet_recall": 0.9524,
+  "no_helmet_recall": 0.962,
   "confusion": {
-    "tp": 457,
-    "tn": 73,
-    "fp": 6,
-    "fn": 47
-  }
+    "tp": 480,
+    "tn": 76,
+    "fp": 3,
+    "fn": 24
+  },
+  "cv_accuracy": 0.9567,
+  "cv_balanced_accuracy": 0.9565,
+  "train_crops": 1292,
+  "decision_threshold_cv": 0.04
 }
