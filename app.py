@@ -351,46 +351,105 @@ h1,h2,h3,h4,.sec-title,.card .big,.verdict .v-label,.step .num {
 .step .num {background:#e8a33d; border-radius:8px; box-shadow:none;
   width:32px; height:32px;}
 .footer {border-radius:12px;}
+
+/* ---- simplified above-the-fold (judge feedback) ---- */
+.hero {padding:30px 34px; margin-bottom:16px; gap:24px;}
+.hero h1 {font-size:clamp(2.4rem,4.6vw,3.6rem); margin:14px 0 10px;}
+.hero .sub {font-size:1.05rem; max-width:520px;}
+.pills {margin-top:16px; gap:8px;}
+.hero-visual, .hero-visual img {min-height:230px;}
+.hero-chip small {color:#c9ecd6;}
+.stats-hero {grid-template-columns:repeat(2,1fr); max-width:760px;
+  margin:0 auto 10px; gap:14px;}
+.stats-hero .card {padding:18px 16px;}
+.stats-hero .card .big {font-size:2.1rem;}
+.who-line {text-align:center; color:#94a3b8; font-size:.86rem;
+  margin:0 auto 22px; max-width:760px; line-height:1.5;}
+.who-line b {color:#cbd5e1; font-weight:600;}
+
+/* Tabs must read as buttons, not plain text (mobile screenshot feedback) */
+[data-testid="stTabs"] [role="tablist"] {gap:8px; padding:8px;}
+[data-testid="stTab"] {
+  background:#1a2a44 !important; border:1.5px solid #4a628a !important;
+  border-radius:10px !important; min-height:52px; padding:12px 18px !important;
+  align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,.35);}
+[data-testid="stTab"] p {color:#f1f5f9 !important; font-weight:700 !important;}
+[data-testid="stTab"]:hover {background:#22385c !important;
+  border-color:#e8a33d !important;}
+[data-testid="stTab"][aria-selected="true"] {
+  background:#e8a33d !important; border-color:#f5c26b !important;
+  box-shadow:0 4px 14px rgba(232,163,61,.35);}
+[data-testid="stTab"][aria-selected="true"] p {color:#1a1206 !important;}
+[data-testid="stTab"]:focus-visible {outline:3px solid #f5c26b !important;
+  outline-offset:2px;}
+
+/* Every action button: visible border, contrast, touch target */
+.stButton button,.stDownloadButton button {
+  border:1.5px solid #f0b65a !important; min-height:50px;
+  box-shadow:0 3px 10px rgba(0,0,0,.35); font-weight:700;}
+.stButton button:hover,.stDownloadButton button:hover {
+  border-color:#ffd08a !important; box-shadow:0 5px 16px rgba(232,163,61,.35);}
+/* Sample buttons: secondary outline style so primary actions pop */
+.st-key-samples .stButton button {
+  background:#1a2a44 !important; border:1.5px solid #5b7aa8 !important;
+  box-shadow:0 2px 8px rgba(0,0,0,.35);}
+.st-key-samples .stButton button p {color:#f1f5f9 !important;}
+.st-key-samples .stButton button:hover {
+  background:#22385c !important; border-color:#e8a33d !important;}
+[data-testid="stFileUploaderDropzone"] {
+  background:#101b2e !important; border:2px dashed #5b7aa8 !important;}
+[data-testid="stFileUploaderDropzone"] button {
+  border:1.5px solid #f0b65a !important; min-height:48px;
+  padding:12px 24px !important; font-size:1rem !important;}
+[data-testid="stCameraInput"] button {
+  background:#e8a33d !important; color:#1a1206 !important;
+  border:1.5px solid #f0b65a !important; min-height:50px;
+  padding:12px 24px !important; font-size:1rem !important;}
+@media (max-width: 900px) {
+  .hero-visual, .hero-visual img {min-height:190px;}
+}
+@media (max-width: 560px) {
+  .hero {padding:22px 18px;}
+  .hero h1 {font-size:2.2rem;}
+  .hero-visual, .hero-visual img {min-height:170px;}
+  .stats-hero {gap:10px;}
+  .stats-hero .card {padding:15px 10px;}
+  .stats-hero .card .big {font-size:1.8rem;}
+  [data-testid="stTab"] {flex:1 1 44%; min-height:54px;
+    padding:12px 8px !important; font-size:.95rem;}
+  .who-line {font-size:.82rem; margin-bottom:18px;}
+}
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown(f"""
 <div class="hero">
   <div>
-    <span class="badge"><span class="dot"></span> AI Road Safety · Live Model</span>
+    <span class="badge"><span class="dot"></span> Road Safety · Live Demo</span>
     <h1>Helmet<span class="grad">Check</span></h1>
-    <p class="sub">One photo. One answer: <b>is the rider wearing a helmet?</b>
-    Built for parking gates, fleet depots and traffic checks — a verdict in a
-    tenth of a second, with the confidence shown honestly.</p>
+    <p class="sub">Is the rider wearing a helmet? Check a <b>photo, video
+    or live camera</b> — every rider is checked separately, and uncertain
+    cases go to human review, never an automatic violation.</p>
     <div class="pills">
-      <span class="pill">{ACC:.1f}% held-out accuracy</span>
-      <span class="pill">~0.1s per photo</span>
+      <span class="pill">Photo check</span>
       <span class="pill">Live camera</span>
-      <span class="pill">Photo and video analysis</span>
-      <span class="pill">Multi-rider detection</span>
-      <span class="pill">Explainable heatmap</span>
-      <span class="pill">Evidence report (PDF)</span>
-      <span class="pill">Night-mode enhancement</span>
-      <span class="pill">Safety score</span>
+      <span class="pill">Evidence report</span>
     </div>
   </div>
   <div class="hero-visual">
     <img src="data:image/jpeg;base64,{HERO_IMG}" alt="Rider wearing a helmet">
-    <div class="scanline"></div>
     <div class="hero-chip">Helmet detected
-      <small>MobileNetV2 + SVM · calibrated confidence</small></div>
+      <small>Rider wearing a helmet</small></div>
   </div>
 </div>
-<div class="stats">
-  <div class="card"><div class="icon">WHO</div><div class="big">42%</div>
-    <div class="small">lower risk of death with a helmet (WHO)</div></div>
-  <div class="card"><div class="icon">WHO</div><div class="big">69%</div>
-    <div class="small">lower risk of head injury (WHO)</div></div>
-  <div class="card"><div class="icon">TEST</div><div class="big">{ACC:.1f}%</div>
-    <div class="small">held-out accuracy on {METRICS['test_images']} unseen crops</div></div>
-  <div class="card"><div class="icon">RECALL</div><div class="big">{RECALL:.1f}%</div>
-    <div class="small">of no-helmet riders caught (recall)</div></div>
+<div class="stats stats-hero">
+  <div class="card"><div class="icon">ACCURACY</div><div class="big">{ACC:.1f}%</div>
+    <div class="small">on {METRICS['test_images']} unseen test images</div></div>
+  <div class="card"><div class="icon">NO-HELMET CAUGHT</div><div class="big">{RECALL:.1f}%</div>
+    <div class="small">of riders without a helmet were flagged</div></div>
 </div>
+<p class="who-line">Why it matters: helmets reduce the risk of death by
+<b>42%</b> and head injury by <b>69%</b> (WHO).</p>
 """, unsafe_allow_html=True)
 
 _missing_models = validate_models()
